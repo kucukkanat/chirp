@@ -168,3 +168,36 @@
     display: none;
   }
 }
+.sound-check {
+  background: #fffaef;
+  color: #21103e;
+  padding: 1.35rem;
+  border: 0;
+  border-radius: 1.5rem;
+  width: min(90vw, 24rem);
+  font: 500 1rem/1.45 system-ui;
+  text-align: left;
+}
+.sound-check::backdrop {
+  background: #0e0524c9;
+}
+.sound-check strong {
+  font-size: 1.3rem;
+  font-weight: 900;
+}
+.sound-check button {
+  display: block;
+  width: 100%;
+  margin-top: 0.65rem;
+  background: #5022c1;
+  color: white;
+  padding: 0.85rem 0.5rem;
+  border-radius: 1.5rem;
+  border: 0;
+  font: 700 0.94rem system-ui;
+  cursor: pointer;
+}
+.sound-check button:first-of-type {
+  background: #ff810d;
+  color: #21103e;
+}

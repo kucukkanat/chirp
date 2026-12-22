@@ -38,7 +38,7 @@ test('a sustained noise step mutes output before sampling a fresh floor', () => 
   assert(!guard.paused)
   assert(guard.baseline > initial * 90)
 })
-test('repeated increases that vanish during mute still stop the session', () => {
+test('repeated increases that vanish during mute require intervention', () => {
   const { guard, feed } = room()
   for (let n = 1; n <= 3; n++) {
     feed(2, 0.01)

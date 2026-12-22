@@ -70,7 +70,7 @@ For bundlers, run `npm install github:kucukkanat/chirp`, import from `@kucukkana
 
 ## Connection quality
 
-Tap the signal strip in either demo for recent deliveries, packet age, carrier band and noise change. Hockey pauses during dropouts. Messages retains drafts and retries pending fragments. The adaptive guard mutes output to check sudden noise rises, then resumes when the background stabilizes. Repeated rises that disappear when muted can still stop audio. Keep volume low and stop if anyone hears tones.
+Tap the signal strip in either demo for recent deliveries, packet age, carrier band and noise change. Hockey pauses during dropouts. Messages retains drafts and retries pending fragments. The adaptive guard mutes output to check sudden noise rises, then resumes when the background stabilizes. Repeated rises that disappear when muted keep output muted. In messages and state modes, watch for the held quality state. Only after a user confirms nobody heard tones and lowers volume, call `link.resumeAfterCheck()` to recheck and resume at half amplitude. Diagnostics stops its scan. Keep volume low and stop if anyone hears tones.
 
 ## Develop
 

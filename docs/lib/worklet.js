@@ -323,6 +323,8 @@ var SoundGuard = class {
     this.rechecks = [];
     this.floor = [];
     this.rise = 0;
+    this.held = false;
+    this.gain = 1;
   }
   get warning() {
     return "Sound repeatedly rose during transmission. Audio stopped. Check speaker volume and stop both devices if you heard tones.";
@@ -333,7 +335,16 @@ var SoundGuard = class {
     codec.pos = codec.end;
     return 0;
   }
+  resume() {
+    if (!this.held) return;
+    this.held = false;
+    this.gain *= 0.5;
+    this.rechecks.length = this.floor.length = this.high = 0;
+    this.pauseStart = this.windows;
+    this.samples = this.sum = 0;
+  }
   unsafe(sample, active) {
+    if (this.held) return false;
     for (const f of this.filter) {
       const y = f[0] * sample + f[6];
       f[6] = f[1] * sample - f[4] * y + f[7];
@@ -360,7 +371,10 @@ var SoundGuard = class {
       if (difference(ambient, this.baseline) < 3) {
         this.rechecks = this.rechecks.filter((t) => this.windows - t < 75);
         this.rechecks.push(this.windows);
-        if (this.rechecks.length >= 3) return true;
+        if (this.rechecks.length >= 3) {
+          this.held = true;
+          return true;
+        }
       }
       this.baseline = ambient;
       this.high = 0;
@@ -574,9 +588,11 @@ var Quality = class {
     const delivery = this.history.length ? this.history.filter(Boolean).length / this.history.length : null;
     const late = ageMs !== null && ageMs > [1100, 1500, 2200][s.profile];
     let state;
-    if (s.guard.paused) state = "adapting";
+    if (s.guard.held) state = "held";
+    else if (s.guard.paused) state = "adapting";
     else if (!s.last) state = s.guest ? "listening" : "searching";
     else if (late || s.misses >= 2) state = "reconnecting";
+    else if (s.verifying) state = "verifying";
     else if (delivery < 0.85 || s.misses) state = "weak";
     else state = "connected";
     return {
@@ -600,6 +616,8 @@ var Session = class {
     this.rate = rate;
     this.guest = role === "guest";
     this.id = id;
+    this.messaging = mode === "messages";
+    this.verifying = this.messaging && this.guest;
     this.emit = emit;
     this.filter = highPass();
     this.bands = bandHz === void 0 ? [20400, 20300, 20600] : [bandHz];
@@ -629,7 +647,8 @@ var Session = class {
     this.seq = (this.seq + 1) % 32;
     this.sent = this.frame;
     this.pending = true;
-    this.codec.send(this.id, this.seq, this.local, this.profile);
+    const payload2 = this.messaging && this.received && !this.local.length ? Uint8Array.of(1) : this.local;
+    this.codec.send(this.id, this.seq, payload2, this.profile);
   }
   receive(msg, band) {
     let rtt = null;
@@ -644,6 +663,8 @@ var Session = class {
         const skipped = (msg.seq - this.seq + 31) % 32;
         for (let i = 0; i < Math.min(16, skipped); i++) this.quality.record(false);
       }
+      if (msg.input.length === 10 || msg.input.length === 1 && msg.input[0] === 1)
+        this.verifying = false;
       this.band = band;
       this.codec = this.codecs[band];
       this.seq = msg.seq;
@@ -666,6 +687,7 @@ var Session = class {
     this.received++;
     this.emit({
       kind: "data",
+      verified: !this.verifying,
       bytes: msg.input,
       stats: {
         bandHz: this.bands[this.band],
@@ -704,12 +726,11 @@ var Session = class {
       return 0;
     }
     if (this.guard.unsafe(sample, this.last > 0 || this.pending)) {
-      this.finish(this.guard.warning);
       return 0;
     }
     if (this.frame === this.rate * 0.6) this.emit({ kind: "ready" });
     if (this.frame < this.rate * 0.66) return 0;
-    if (this.guard.paused) return this.guard.mute(this.codec);
+    if (this.guard.paused) return this.guard.gain * this.guard.mute(this.codec);
     const x = this.filter(sample);
     if (this.guest) {
       for (let i = 0; i < this.codecs.length; i++) {
@@ -725,7 +746,7 @@ var Session = class {
         this.missedReply();
       if (!this.pending && this.frame >= this.nextAttempt) this.transmit();
     }
-    return this.codec.output();
+    return this.guard.gain * this.codec.output();
   }
 };
 
@@ -743,7 +764,9 @@ var ChirpProcessor = class extends AudioWorkletProcessor {
     this.nextTick = sampleRate;
     this.nextReport = sampleRate * 0.6;
     this.port.onmessage = (e) => {
-      this.session.local = e.data;
+      if (e.data?.kind === "resume") {
+        if (this.session instanceof Session) this.session.guard.resume();
+      } else this.session.local = e.data;
     };
   }
   process(inputs, outputs) {

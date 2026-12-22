@@ -14,6 +14,8 @@ export class SoundGuard {
     this.rechecks = []
     this.floor = []
     this.rise = 0
+    this.held = false
+    this.gain = 1
   }
   get warning() {
     return 'Sound repeatedly rose during transmission. Audio stopped. Check speaker volume and stop both devices if you heard tones.'
@@ -24,7 +26,16 @@ export class SoundGuard {
     codec.pos = codec.end
     return 0
   }
+  resume() {
+    if (!this.held) return
+    this.held = false
+    this.gain *= 0.5
+    this.rechecks.length = this.floor.length = this.high = 0
+    this.pauseStart = this.windows
+    this.samples = this.sum = 0
+  }
   unsafe(sample, active) {
+    if (this.held) return false
     for (const f of this.filter) {
       const y = f[0] * sample + f[6]
       f[6] = f[1] * sample - f[4] * y + f[7]
@@ -53,7 +64,10 @@ export class SoundGuard {
       if (difference(ambient, this.baseline) < 3) {
         this.rechecks = this.rechecks.filter((t) => this.windows - t < 75)
         this.rechecks.push(this.windows)
-        if (this.rechecks.length >= 3) return true
+        if (this.rechecks.length >= 3) {
+          this.held = true
+          return true
+        }
       }
       this.baseline = ambient
       this.high = 0

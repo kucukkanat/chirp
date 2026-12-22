@@ -292,8 +292,9 @@ update()</code></pre>
           <dd>
             In state and messages modes, receives a snapshot four times per second while audio is
             running. Use <code>state</code> for live feedback. Values include listening, searching,
-            connected, weak, reconnecting, adapting and interrupted. <code>onStatus</code> tracks
-            the lifetime of the link. Keep it open during recovery.
+            verifying, connected, weak, reconnecting, adapting, held and interrupted. A guest in
+            Messages waits for host confirmation of a reply before connecting.
+            <code>onStatus</code> tracks the lifetime of the link. Keep it open during recovery.
           </dd>
           <dt>onGuard</dt>
           <dd>
@@ -396,9 +397,13 @@ await scan.start()</code></pre>
           measuring a 600 ms baseline. The guard tracks gradual changes. Two 200 ms windows at least
           6 dB above the moving baseline mute the output. After 400 ms for echoes to fade, Chirp
           samples at least a second of background sound and resumes when the level stabilizes. If
-          the increase repeatedly vanishes during these checks, three such events in 15 seconds stop
-          audio as a precaution. The guard cannot certify inaudibility. Never raise volume to
-          overcome cabin noise.
+          the increase repeatedly vanishes during these checks, three such events in 15 seconds mute
+          transmission. Diagnostics ends its scan. State and messages links stay open in
+          <code>held</code> until the session expires or you act. Stop both devices if anyone heard
+          tones. Otherwise lower the speaker volume and call
+          <code>link.resumeAfterCheck()</code> from a user action to recheck the room and resume at
+          half amplitude. The guard cannot certify inaudibility. Never raise volume to overcome
+          cabin noise.
         </p>
         <h3>Recovering a link</h3>
         <p>

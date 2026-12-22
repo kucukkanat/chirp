@@ -172,6 +172,10 @@ function createChirp(options = {}) {
       onDiagnostic?.(data);
       return;
     }
+    if (data.verified === false) {
+      onStats?.(data.stats);
+      return;
+    }
     if (status !== "connected") change("connected");
     if (status === "closed") return;
     if (mode === "messages") inbox.receive(data.bytes);
@@ -275,6 +279,10 @@ function createChirp(options = {}) {
     },
     start,
     close,
+    resumeAfterCheck() {
+      if (status !== "closed" && latestQuality?.state === "held")
+        node.port.postMessage({ kind: "resume" });
+    },
     async send(text) {
       if (mode !== "messages" || status !== "connected")
         throw new Error("Wait for a connected messages link.");

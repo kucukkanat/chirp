@@ -17,9 +17,11 @@ export class Quality {
       : null
     const late = ageMs !== null && ageMs > [1100, 1500, 2200][s.profile]
     let state
-    if (s.guard.paused) state = 'adapting'
+    if (s.guard.held) state = 'held'
+    else if (s.guard.paused) state = 'adapting'
     else if (!s.last) state = s.guest ? 'listening' : 'searching'
     else if (late || s.misses >= 2) state = 'reconnecting'
+    else if (s.verifying) state = 'verifying'
     else if (delivery < 0.85 || s.misses) state = 'weak'
     else state = 'connected'
     return {

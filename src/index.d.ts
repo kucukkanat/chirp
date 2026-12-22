@@ -9,7 +9,15 @@ export type Stats = {
 }
 export type LinkQuality = Setting & {
   state:
-    'listening' | 'searching' | 'connected' | 'weak' | 'reconnecting' | 'adapting' | 'interrupted'
+    | 'listening'
+    | 'searching'
+    | 'connected'
+    | 'weak'
+    | 'reconnecting'
+    | 'adapting'
+    | 'held'
+    | 'verifying'
+    | 'interrupted'
   ageMs: number | null
   delivery: number | null
   history: boolean[]
@@ -37,6 +45,7 @@ export interface Options {
 export interface Link {
   readonly status: Status
   start(): Promise<void>
+  resumeAfterCheck(): void
   send(text: string): Promise<void>
   setState(bytes: Uint8Array): void
   close(): void

@@ -1,5 +1,8 @@
 import { meter } from '../link-meter.js'
-const signal = meter()
+const signal = meter(
+  () => link?.resumeAfterCheck(),
+  () => $('end').click(),
+)
 import { prepareHost } from '../host.js'
 import { tuning, range } from '../settings.js'
 import { createChirp, MAX_TEXT_BYTES } from '../lib/chirp.js'
@@ -40,7 +43,7 @@ function reset(reason, failed = false) {
   connected = busy = echo = false
   link?.close()
   link = null
-  thread.querySelectorAll('.bubble').forEach((el) => el.remove())
+  if (!failed) thread.querySelectorAll('.bubble').forEach((el) => el.remove())
   $('setup').hidden = failed
   $('problem').hidden = !failed
   if (failed) {
@@ -79,7 +82,9 @@ async function start(role) {
     onQuality(q) {
       if (current !== session) return
       signal.draw(q)
-      holding = ['reconnecting', 'adapting', 'interrupted'].includes(q.state)
+      holding = ['reconnecting', 'held', 'adapting', 'interrupted'].includes(q.state)
+      if (q.state === 'verifying')
+        $('status').textContent = 'Host heard · waiting for return confirmation'
       if (!connected && role === 'host') {
         $('status').textContent = holding ? 'Output paused' : 'Searching · ' + range(q.bandHz)
       }
@@ -93,7 +98,12 @@ async function start(role) {
           : 'Tap the signal panel for details. Stop if tones are audible.'
       }
       const note = thread.querySelector('.pending')
-      if (note) note.textContent = holding ? 'Waiting for link…' : 'Sending…'
+      if (note)
+        note.textContent = holding
+          ? 'Waiting for link…'
+          : performance.now() - Number(note.dataset.sent) > 3000
+            ? 'Awaiting receipt · keep both devices open'
+            : 'Sending…'
     },
     ...tuning,
     role,
@@ -153,6 +163,7 @@ document.querySelector('form').onsubmit = async (e) => {
     text = draft.value
   let note = bubble(text, true)
   note.classList.add('pending')
+  note.dataset.sent = performance.now()
   note.textContent = holding ? 'Waiting for link…' : 'Sending…'
   busy = true
   draft.value = ''

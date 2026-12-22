@@ -122,3 +122,57 @@ test('a 14 second outage preserves both conversations and a partial delivery', a
   assert.equal(a.session.quality.history.length, 16)
   await receipt
 })
+test('a guest hearing probes waits for return path confirmation', () => {
+  const host = endpoint(48000, 'host').session,
+    guest = endpoint(48000, 'guest').session
+  const x = new Float32Array(864),
+    y = x.slice()
+  for (let i = 0; i < 48000 * 6; i++) {
+    const j = i % x.length,
+      a = x[j],
+      b = y[j]
+    const ambient = 0.001 * Math.sin((i * Math.PI) / 240)
+    x[j] = host.step(ambient + (i < 96000 ? 0 : b * 0.06))
+    y[j] = guest.step(ambient + a * 0.06)
+    if (i === 96000) {
+      assert.equal(host.received, 0)
+      assert(guest.received > 0)
+      assert.equal(guest.quality.snapshot(guest).state, 'verifying')
+    }
+  }
+  assert(host.received > 0)
+  assert.equal(guest.verifying, false)
+  assert.equal(guest.quality.snapshot(guest).state, 'connected')
+})
+test('sound hold keeps the pending message and requires explicit quieter resume', async () => {
+  const a = endpoint(48000, 'host'),
+    b = endpoint(48000, 'guest')
+  const pending = a.messages.send('how does this work')
+  const s = a.session
+  const x = new Float32Array(864),
+    y = x.slice()
+  for (let i = 0; i < 48000 * 15; i++) {
+    const j = i % x.length,
+      h = x[j],
+      g = y[j]
+    const level = i >= 38400 && i < 48000 * 7 && !s.guard.paused ? 0.02 : 0.001
+    x[j] = s.step(level * Math.sin((i * Math.PI) / 240) + (i > 48000 * 8 ? g * 0.06 : 0))
+    y[j] = b.session.step(0.001 * Math.sin((i * Math.PI) / 240) + (i > 48000 * 8 ? h * 0.06 : 0))
+    if (i % 128 === 0) {
+      a.tick()
+      b.tick()
+    }
+    if (i === 48000 * 8) {
+      assert.equal(s.quality.snapshot(s).state, 'held')
+      assert.equal(x[j], 0)
+      assert(a.messages.out)
+      s.guard.resume()
+      s.guard.resume()
+      assert.equal(s.guard.gain, 0.5)
+      assert(s.guard.paused)
+    }
+  }
+  assert.deepEqual(b.inbox, ['how does this work'])
+  assert.equal(a.messages.out, null)
+  await pending
+})

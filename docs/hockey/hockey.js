@@ -1,5 +1,8 @@
 import { meter } from '../link-meter.js'
-const signal = meter()
+const signal = meter(
+  () => link?.resumeAfterCheck(),
+  () => $('exit').click(),
+)
 import { prepareHost } from '../host.js'
 import { tuning, range } from '../settings.js'
 import { createChirp } from '../lib/chirp.js'
@@ -276,7 +279,7 @@ function startPlay() {
   if (cpu) set('net', 'No audio')
 }
 function paused() {
-  return ['adapting', 'reconnecting', 'interrupted'].includes(linkState)
+  return ['held', 'adapting', 'reconnecting', 'interrupted'].includes(linkState)
 }
 function guestUpdate(arr, age) {
   remotePause = !!(arr[0] & 16)

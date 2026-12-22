@@ -1,6 +1,8 @@
 import { range } from './settings.js'
 
 const labels = {
+  held: 'Muted',
+  verifying: 'Checking reply',
   starting: 'Calibrating',
   listening: 'Listening',
   searching: 'Finding peer',
@@ -10,7 +12,25 @@ const labels = {
   adapting: 'Checking noise',
   interrupted: 'Audio paused',
 }
-export function meter() {
+export function meter(resume, stop) {
+  const dialog = document.createElement('dialog')
+  dialog.className = 'sound-check'
+  dialog.setAttribute('aria-label', 'Transmission muted')
+  dialog.innerHTML = `<strong>Transmission muted</strong>
+ <p>Sound rose repeatedly while sending. Your session is still open. The microphone stays on.</p>
+ <p>If anyone heard tones, stop both devices. Otherwise lower the speaker volume before continuing.</p>
+ <button type="button">Stop on this device</button>
+ <button type="button">No tones heard · Resume quieter</button>`
+  document.body.append(dialog)
+  dialog.oncancel = (e) => {
+    e.preventDefault()
+    stop()
+  }
+  dialog.querySelector('button').onclick = stop
+  dialog.lastElementChild.onclick = () => {
+    resume()
+    dialog.close()
+  }
   const el = document.querySelector('.link-meter')
   el.innerHTML = `<summary>
  <span class="lm-light"></span><span class="lm-name" role="status"></span>
@@ -35,10 +55,12 @@ export function meter() {
     const percent = delivery == null ? '—' : Math.round(delivery * 100) + '%'
     const guest = role === 'guest'
     const metric = guest ? q.gapMs : q.rttMs
+    if (state === 'held' && !dialog.open) dialog.showModal()
+    if (state !== 'held' && dialog.open) dialog.close()
     el.dataset.state = state
     if (name.textContent !== labels[state]) name.textContent = labels[state]
     stat.textContent =
-      state === 'adapting'
+      state === 'held' || state === 'adapting'
         ? 'Muted'
         : state === 'reconnecting'
           ? age + ' ago'
@@ -66,7 +88,7 @@ export function meter() {
       ? (noiseChangeDb > 0 ? '+' : '') + Math.round(noiseChangeDb) + ' dB'
       : '—'
     hint.textContent =
-      state === 'adapting'
+      state === 'held' || state === 'adapting'
         ? 'Output is muted while Chirp measures background noise. It will resume when stable. Stop both devices if you hear tones.'
         : state === 'reconnecting'
           ? 'Trying automatically. Keep both devices still, 10–20 cm apart. The bars show the last known results.'
@@ -86,6 +108,7 @@ export function meter() {
     },
     draw,
     stop() {
+      dialog.close()
       el.open = false
       el.hidden = true
     },

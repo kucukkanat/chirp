@@ -13,7 +13,9 @@ class ChirpProcessor extends AudioWorkletProcessor {
     this.nextTick = sampleRate
     this.nextReport = sampleRate * 0.6
     this.port.onmessage = (e) => {
-      this.session.local = e.data
+      if (e.data?.kind === 'resume') {
+        if (this.session instanceof Session) this.session.guard.resume()
+      } else this.session.local = e.data
     }
   }
   process(inputs, outputs) {

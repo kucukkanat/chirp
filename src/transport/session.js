@@ -11,6 +11,8 @@ export class Session {
     this.rate = rate
     this.guest = role === 'guest'
     this.id = id
+    this.messaging = mode === 'messages'
+    this.verifying = this.messaging && this.guest
     this.emit = emit
     this.filter = highPass()
     this.bands = bandHz === undefined ? [20400, 20300, 20600] : [bandHz]
@@ -40,7 +42,11 @@ export class Session {
     this.seq = (this.seq + 1) % 32
     this.sent = this.frame
     this.pending = true
-    this.codec.send(this.id, this.seq, this.local, this.profile)
+    // An idle host acknowledges a previous guest reply. Empty probes alone
+    // tell a guest nothing about the path back to the host.
+    const payload =
+      this.messaging && this.received && !this.local.length ? Uint8Array.of(1) : this.local
+    this.codec.send(this.id, this.seq, payload, this.profile)
   }
   receive(msg, band) {
     let rtt = null
@@ -55,6 +61,8 @@ export class Session {
         const skipped = (msg.seq - this.seq + 31) % 32
         for (let i = 0; i < Math.min(16, skipped); i++) this.quality.record(false)
       }
+      if (msg.input.length === 10 || (msg.input.length === 1 && msg.input[0] === 1))
+        this.verifying = false
       this.band = band
       this.codec = this.codecs[band]
       this.seq = msg.seq
@@ -77,6 +85,7 @@ export class Session {
     this.received++
     this.emit({
       kind: 'data',
+      verified: !this.verifying,
       bytes: msg.input,
       stats: {
         bandHz: this.bands[this.band],
@@ -119,12 +128,12 @@ export class Session {
       return 0
     }
     if (this.guard.unsafe(sample, this.last > 0 || this.pending)) {
-      this.finish(this.guard.warning)
+      // Remain muted until the caller explicitly resumes after a sound check.
       return 0
     }
     if (this.frame === this.rate * 0.6) this.emit({ kind: 'ready' })
     if (this.frame < this.rate * 0.66) return 0
-    if (this.guard.paused) return this.guard.mute(this.codec)
+    if (this.guard.paused) return this.guard.gain * this.guard.mute(this.codec)
     const x = this.filter(sample)
     if (this.guest) {
       for (let i = 0; i < this.codecs.length; i++) {
@@ -140,6 +149,6 @@ export class Session {
         this.missedReply()
       if (!this.pending && this.frame >= this.nextAttempt) this.transmit()
     }
-    return this.codec.output()
+    return this.guard.gain * this.codec.output()
   }
 }

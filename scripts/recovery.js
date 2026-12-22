@@ -16,7 +16,7 @@ export async function testRecovery(browser, url, shots = false) {
  export const MAX_TEXT_BYTES=160
  export function createChirp(options){
   window.callbacks=options
-  return {async start(){options.onStatus('ready')},close(){},setState(){},
+  return {async start(){options.onStatus('ready')},close(){},setState(){},resumeAfterCheck(){window.resumed=true},
   send(){return new Promise(resolve=>window.receipt=resolve)}}
  }`,
       }),
@@ -64,6 +64,10 @@ export async function testRecovery(browser, url, shots = false) {
       else assert.match(await page.locator('.receipt').innerText(), /Waiting/)
       if (shots) await page.screenshot({ path: '/tmp/' + demo + '-quality.png' })
       await page.click('.link-meter summary')
+      await page.evaluate(() => window.paint('held'))
+      assert(await page.locator('.sound-check').isVisible())
+      await page.locator('.sound-check button').last().click()
+      assert(await page.evaluate(() => window.resumed))
       await page.evaluate(() => window.paint('adapting'))
       assert.equal(await page.locator('.lm-metric').innerText(), 'Muted')
       await page.evaluate(() => {
