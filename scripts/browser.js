@@ -1,3 +1,4 @@
+import { testSpectrum } from './spectrum.js'
 import { testRecovery } from './recovery.js'
 import { chromium } from 'playwright'
 import { createServer } from 'node:http'
@@ -46,6 +47,7 @@ const browser = await chromium.launch({
 })
 try {
   const errors = []
+  await testSpectrum(browser, url)
   await testRecovery(browser, url, shots)
   const ctx = await browser.newContext({
     viewport: { width: 390, height: 844 },
@@ -163,7 +165,7 @@ try {
     await writeFile('docs/assets/icon.png', Buffer.from(icon.split(',')[1], 'base64'))
   }
   await ctx.setOffline(true)
-  for (let sub of ['hockey/', 'messages/', 'diagnostics/', 'guide.html', 'llms.txt']) {
+  for (let sub of ['hockey/', 'messages/', 'diagnostics/', 'spectrum/', 'guide.html', 'llms.txt']) {
     await p.goto(url + sub)
     assert(
       !(await p

@@ -1,0 +1,178 @@
+body {
+  background: linear-gradient(155deg, #310b93, #5400d9 55%, #2b116b);
+  color: white;
+  min-height: 100vh;
+}
+main,
+header {
+  width: min(92%, 660px);
+  margin: auto;
+}
+header {
+  height: 74px;
+  gap: 6px;
+}
+small,
+label,
+output {
+  font: 650 12px/1.5 var(--mono);
+}
+small {
+  color: #eccdff;
+}
+header small {
+  font-size: 10px;
+}
+header .brand {
+  font-size: 25px;
+}
+header a {
+  font-size: 13px;
+}
+main {
+  padding-bottom: 72px;
+}
+h1 {
+  font-size: clamp(46px, 11vw, 74px);
+  margin: 7px 0 12px;
+}
+h2 {
+  font-size: clamp(24px, 6vw, 36px);
+  letter-spacing: -0.05em;
+}
+.top {
+  margin: 18px 4px 24px;
+}
+.top small {
+  color: #ffb36b;
+}
+section,
+details {
+  border-radius: 24px;
+  padding: clamp(17px, 4vw, 27px);
+  margin: 16px 0;
+  background: #210c54;
+}
+.panel {
+  background: var(--cream);
+  color: var(--ink);
+}
+p {
+  font-size: 15px;
+  line-height: 1.45;
+  margin: 12px 0;
+}
+button,
+select,
+textarea {
+  border: none;
+  border-radius: 14px;
+  width: 100%;
+  padding: 13px;
+  color: var(--ink);
+  font:
+    800 16px Chirp,
+    sans-serif;
+}
+select,
+textarea {
+  background: #eee5ff;
+  margin: 5px 0;
+}
+button {
+  background: var(--orange);
+  min-height: 50px;
+}
+button:disabled {
+  background: #e2dce9;
+  color: #6b6181;
+  cursor: default;
+}
+#listen,
+#stop {
+  background: #5324c0;
+  color: white;
+}
+#stop {
+  background: #aa1545;
+}
+#status {
+  margin-bottom: 0;
+  font-size: 13px;
+  color: #56436e;
+}
+.consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 15px;
+  font:
+    700 14px/1.45 Chirp,
+    sans-serif;
+}
+input {
+  accent-color: #7735e9;
+}
+input[type='checkbox'] {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  flex: none;
+}
+#running small {
+  color: #6429cd;
+}
+#phase {
+  margin-top: 14px;
+}
+progress,
+#point {
+  width: 100%;
+  accent-color: var(--orange);
+  margin: 16px 0 0;
+}
+#point {
+  height: 32px;
+}
+.plot p,
+details p {
+  color: #e1d6ff;
+  font-size: 14px;
+}
+.plot small span {
+  color: var(--pink);
+}
+svg {
+  width: 100%;
+  display: block;
+}
+output {
+  display: block;
+  color: #ffca81;
+}
+textarea {
+  font-weight: 500;
+  resize: vertical;
+}
+.actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.actions button {
+  flex: auto;
+  width: auto;
+  font-size: 14px;
+  padding: 10px;
+}
+#copy,
+#share {
+  background: #e2d4ff;
+}
+summary {
+  font-weight: 800;
+  cursor: pointer;
+}
+[hidden] {
+  display: none !important;
+}

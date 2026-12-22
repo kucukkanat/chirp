@@ -10,6 +10,8 @@ Open [Connect](https://kucukkanat.com/chirp/connect/) on both devices and check 
 
 Open Messages or Air Hockey on both devices for automatic tuning. Start the guest first. The host compares nine combinations of send and reply bands using live traffic, keeps the pair with the most valid replies and searches again after repeated misses. Tap the signal strip to see both ranges. Update both devices before pairing.
 
+For one-way audio problems, open [Spectrum](https://kucukkanat.com/chirp/spectrum/) on both devices. This separate tool plays audible tones with explicit consent. Start listening on one device, play the sweep on the other and save the receiver’s JSON. Swap roles and repeat. Reports contain two readings for each of 178 frequencies, processing settings and optional notes. No recording is saved. Test actual packet reliability separately.
+
 For a longer test, open [Diagnostics](https://kucukkanat.com/chirp/diagnostics/) on both phones. Start the guest first and wait for Ready before starting the host. Chirp compares 27 presets and favors more replies, then higher throughput. The host shows delivered kbps, median RTT, SNR at each receiver and round-trip loss. Only presets with at least 19 replies out of 20 qualify. Stop both phones if anyone hears tones. If both screens show the same winning preset and neither listener heard tones, follow the demo links to use it. Keep the same host and guest roles. To pin a pair in code, pass the same options on both sides, for example `{ bandHz: 20300, replyBandHz: 20600, profile: 0 }`. Omit both frequencies for automatic tuning.
 
 | [Air hockey](https://kucukkanat.com/chirp/hockey/) | [Messages](https://kucukkanat.com/chirp/messages/) |

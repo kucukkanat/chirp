@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Spectrum · Chirp</title>
+    <meta name="theme-color" content="#310b93" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="../assets/icon.png" />
+    <link rel="stylesheet" href="../site.css" />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="../">Chirp</a><small id="offline">Saving…</small
+      ><a href="../guide.html#diagnostics">Guide ↗</a>
+    </header>
+    <main>
+      <div class="top">
+        <small>ACOUSTIC LAB &nbsp; / &nbsp; 04–21.7 kHz</small>
+        <h1>Spectrum</h1>
+        <p>Measure what gets through, one direction at a time.</p>
+      </div>
+      <section class="panel">
+        <div id="setup">
+          <label for="device">This device</label>
+          <select id="device">
+            <option>MacBook</option>
+            <option>iPhone</option>
+            <option>Device A</option>
+            <option>Device B</option>
+          </select>
+          <p>
+            Open this page on both devices, 10–20 cm apart. Pick each device above. Keep both
+            screens on.
+          </p>
+          <button id="listen">1 &nbsp; Start listening</button>
+          <p>On the other device, wait for the listener to say “Ready” before playing.</p>
+          <label class="consent"
+            ><input type="checkbox" id="agree" /><span
+              >I expect audible tones. Volume is low, headphones are disconnected and everyone
+              nearby is comfortable with the test.</span
+            ></label
+          >
+          <button id="play" disabled>2 &nbsp; Play sweep · 22 s</button>
+        </div>
+        <div id="running" hidden>
+          <small id="direction"></small>
+          <h2 id="phase"></h2>
+          <progress max="1" value="0"></progress>
+          <p id="hint"></p>
+          <button id="stop">Stop now</button>
+        </div>
+        <p role="status" id="status">
+          Use built-in speakers in a quiet, private room. Stop if uncomfortable.
+        </p>
+      </section>
+      <section class="plot">
+        <div class="row">
+          <h2>Response</h2>
+          <small id="count">178 POINTS</small>
+        </div>
+        <p id="caption">After listening, compare the weaker of two passes at each frequency.</p>
+        <svg
+          viewBox="0 0 360 155"
+          role="img"
+          aria-label="Estimated signal-to-noise ratio by frequency"
+        >
+          <g stroke="#ffffff30" stroke-width=".7">
+            <path d="M25 14H350 M25 50H350 M25 86H350 M25 122H350" />
+          </g>
+          <g fill="#e1d6ff" font-size="9" font-family="monospace">
+            <text x="0" y="17">60</text>
+            <text x="0" y="53">40</text>
+            <text x="0" y="89">20</text>
+            <text x="4" y="125">0</text>
+            <text x="25" y="141">4</text>
+            <text x="98" y="141">8</text>
+            <text x="170" y="141">12</text>
+            <text x="244" y="141">16</text>
+            <text x="305" y="141">21.7 kHz</text>
+          </g>
+          <g id="bars"></g>
+          <path d="M25 104H350" stroke="#ff98e2" stroke-dasharray="3 4" />
+          <path id="cursor" stroke="white" />
+        </svg>
+        <small>EST. SNR · dB &nbsp; <span>┄ 10 dB threshold</span></small>
+        <div id="results" hidden>
+          <input
+            type="range"
+            min="0"
+            max="177"
+            value="0"
+            id="point"
+            aria-label="Inspect frequency"
+          /><output id="read"></output>
+          <p id="best"></p>
+          <p id="upper"></p>
+          <label for="notes">Test notes · optional</label
+          ><textarea
+            id="notes"
+            rows="2"
+            maxlength="400"
+            placeholder="Distance, volume, devices, room, audible range…"
+          ></textarea>
+          <div class="actions">
+            <button id="save">Save JSON ↓</button><button id="share" hidden>Share ↗</button
+            ><button id="copy">Copy JSON</button>
+          </div>
+          <p id="saved" role="status"></p>
+          <p>
+            Save this file, then swap speaker and listener. Attach both JSON files in chat. Results
+            stay on this page until replaced or reloaded.
+          </p>
+        </div>
+      </section>
+      <details>
+        <summary>What does this test measure?</summary>
+        <p>
+          178 tones, 100 Hz apart, play up and back. The receiver checks the start and end patterns
+          and compares each tone with its following quiet interval. Orange means the estimated
+          signal exceeded noise by at least 10 dB on both passes. A gray mark means weak or
+          unmeasurable reception. The graph shows 0–60 dB. The file includes both passes.
+        </p>
+        <p>
+          Candidate bands use 12 consecutive points and rank by the weakest measurement. They don’t
+          establish packet delivery, audibility or calibrated sound pressure. Device processing,
+          reflections and movement affect results. Use <a href="../diagnostics/">Diagnostics</a> to
+          test actual packets in Chirp’s supported bands.
+        </p>
+        <p>
+          The microphone only runs while listening. Audio is processed in memory and discarded.
+          Files include measurements, device labels, processing settings, time and any notes you
+          enter. Nothing is uploaded automatically.
+        </p>
+      </details>
+    </main>
+  </body>
+</html>
