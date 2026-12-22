@@ -1,0 +1,17 @@
+const cacheName='chirp-pages-REVISION'
+const files=ASSETS
+self.addEventListener('install',event=>event.waitUntil((async()=>{
+ const cache=await caches.open(cacheName)
+ await cache.addAll(files.map(f=>new Request(new URL(f,self.location.href),{cache:'reload'})))
+ await self.skipWaiting()
+})()))
+self.addEventListener('activate',event=>event.waitUntil((async()=>{
+ await self.clients.claim()
+ const keys=await caches.keys()
+ await Promise.all(keys.filter(k=>k.startsWith('chirp-pages-')&&k!==cacheName).map(k=>caches.delete(k)))
+})()))
+self.addEventListener('fetch',event=>{
+ const req=event.request
+ if(req.method!=='GET'||!req.url.startsWith(self.registration.scope))return
+ event.respondWith(caches.open(cacheName).then(cache=>cache.match(req,{ignoreSearch:true})).then(res=>res||fetch(req)))
+})

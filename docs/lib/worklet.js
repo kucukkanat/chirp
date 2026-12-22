@@ -1,0 +1,413 @@
+// src/dsp/filters.js
+var sections = {
+  44100: [
+    [
+      0.0019517616745793362,
+      0.0021787552833483063,
+      0.0019517616745793357,
+      1,
+      1.7842567981665904,
+      0.8010149926874472
+    ],
+    [1, 1.835449473780827, 0.9999999999999998, 1, 1.84304642875909, 0.8810861294693397],
+    [1, 1.9037101373590644, 0.9999999999999998, 1, 1.893908927708197, 0.9495579036226609],
+    [1, 1.918616747137764, 0.9999999999999997, 1, 1.9234964292318066, 0.9869161162770679]
+  ],
+  48e3: [
+    [0.002643638496832656, -0.002643638496832656, 0, 1, 0.7932316600625404, 0],
+    [1, 1.08863159290949, 1, 1, 1.6246834201962999, 0.7143028234927691],
+    [1, 1.601334921231958, 0.9999999999999996, 1, 1.6879364444069507, 0.854357211553621],
+    [1, 1.7040271239644433, 1.0000000000000002, 1, 1.7289331580243539, 0.9422699837670766],
+    [1, 1.7309529722977781, 0.9999999999999999, 1, 1.7528387935005345, 0.985355895528468]
+  ]
+};
+var audibleFilter = {
+  44100: [
+    [
+      0.36266553520486167,
+      0.7221361467531558,
+      0.36266553520486156,
+      1,
+      0.7500754468882412,
+      0.23361094988378986
+    ],
+    [1, 1.9417021718404404, 1.0000000000000002, 1, 1.4321420067497341, 0.7234967898303964],
+    [1, 1.9027395965260674, 1.0000000000000002, 1, 1.7056696500915536, 0.9343339723637288]
+  ],
+  48e3: [
+    [0.20198301979210803, 0.3878109028824225, 0.20198301979210803, 1, 0.0347810113236596, 0],
+    [1, 1, 0, 1, 0.6806715988035771, 0.3994528622852522],
+    [1, 1.7879251625592176, 1.0000000000000002, 1, 1.2499963007085733, 0.7760224910198642],
+    [1, 1.7144860613685216, 0.9999999999999999, 1, 1.4770387971748864, 0.9437288554649005]
+  ]
+};
+
+// src/transport/frame.js
+function checksum(bytes) {
+  let c = 65535;
+  for (const byte of bytes) {
+    c ^= byte << 8;
+    for (let i = 0; i < 8; i++) c = (c << 1 ^ (c & 32768 ? 4129 : 0)) & 65535;
+  }
+  return c;
+}
+var CAPACITY = 10;
+var FRAME_SIZE = 15;
+function pack(side, profile, id, seq, mode, payload) {
+  if (!(payload instanceof Uint8Array) || payload.length > CAPACITY)
+    throw new RangeError("Expected at most 10 bytes");
+  const frame = new Uint8Array(FRAME_SIZE);
+  frame[0] = side << 7 | profile << 5 | seq;
+  frame[1] = id;
+  frame[2] = (mode === "messages" ? 176 : 160) | payload.length;
+  frame.set(payload, 3);
+  const c = checksum(frame.subarray(0, 13));
+  frame[13] = c >> 8;
+  frame[14] = c;
+  return frame;
+}
+function unpack(bytes, side, profile, mode) {
+  const [header, id, tag] = bytes, len = tag & 15;
+  if (bytes.length !== FRAME_SIZE || !id || header >> 7 === side || (header >> 5 & 3) !== profile || len > CAPACITY || (tag & 240) !== (mode === "messages" ? 176 : 160))
+    return null;
+  if (checksum(bytes.subarray(0, 13)) !== (bytes[13] << 8 | bytes[14])) return null;
+  return { id, seq: header & 31, input: bytes.slice(3, 3 + len), m: profile };
+}
+
+// src/dsp/codec.js
+var tau = 2 * Math.PI;
+var ramp = (x) => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, x)));
+var Codec = class {
+  constructor(r, side, mode = "state") {
+    if (!sections[r]) throw new RangeError("Expected 44100 or 48000 Hz");
+    this.mode = mode;
+    this.blocks = FRAME_SIZE / 3;
+    this.r = r;
+    this.side = side;
+    this.L = Math.round(0.014 * r);
+    this.stride = Math.round(r / 6e3);
+    this.start = Math.round(2e-3 * r);
+    this.size = Math.round(0.01 * r);
+    this.tables = [];
+    this.drift = [];
+    for (let k = 0; k < 12; k++) {
+      let c = new Float32Array(this.L), s = new Float32Array(this.L);
+      for (let i = 0; i < this.L; i++) {
+        let z = tau * (20400 + k * 100) * i / r;
+        c[i] = Math.cos(z);
+        s[i] = Math.sin(z);
+      }
+      this.tables.push([c, s]);
+      this.drift.push(tau * (20400 + k * 100) * (this.L / r - 0.014));
+    }
+    this.window = Float32Array.from(
+      { length: this.L },
+      (_, i) => 0.026 * ramp(Math.min(i, this.L - 1 - i) / (19e-4 * r))
+    );
+    this.out = new Float32Array(21 * this.L);
+    this.history = new Float32Array(24 * this.L);
+    this.time = 0;
+    this.end = 0;
+    this.pos = 0;
+    this.coeff = sections[r].map((s) => [...s, 0, 0]);
+    this.a = new Float64Array(12);
+    this.b = new Float64Array(12);
+    this.val = new Float64Array(FRAME_SIZE * 8);
+    this.waiting = [];
+    this.lock = 0;
+    const d = this.stride;
+    this.c = Float64Array.from({ length: d }, (_, j) => Math.cos(tau * 20950 * j / r));
+    this.s = Float64Array.from({ length: d }, (_, j) => -Math.sin(tau * 20950 * j / r));
+    const n = this.N = Math.floor(this.L / d);
+    this.re = new Float64Array(n);
+    this.im = new Float64Array(n);
+    this.refR = new Float64Array(n);
+    this.refI = new Float64Array(n);
+    this.refEnergy = 0;
+    this.idx = 0;
+    this.u = 0;
+    this.v = 0;
+    this.symbol(0, side ^ 1, 0, 0);
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < d; j++) {
+        this.refR[i] += this.c[j] * this.out[i * d + j];
+        this.refI[i] += this.s[j] * this.out[i * d + j];
+      }
+      this.refEnergy += this.refR[i] ** 2 + this.refI[i] ** 2;
+    }
+    this.top = 0;
+    this.when = -1;
+    this.energy = 0;
+  }
+  symbol(j, side, mode, bits, phases = null) {
+    const n = this.L, offset = j * n;
+    this.out.fill(0, offset, offset + n);
+    for (let k = 0; k < 12; k++) {
+      let shift = 0;
+      if (j) {
+        if (mode === 0) shift = bits >>> 2 * k & 3;
+        else {
+          let index = (j - 1) % 2 * 12 + (mode === 2 && (j - 1) % 4 >= 2 ? (k + 5) % 12 : k);
+          shift = (bits >>> index & 1) * 2;
+        }
+      }
+      if (phases) shift = phases[k] = phases[k] + shift & 3;
+      const a = (side ? -1 : 1) * Math.PI * k * k / 12 + shift * Math.PI / 2 + j * this.drift[k];
+      const c = Math.cos(a), s = Math.sin(a), [u, v] = this.tables[k];
+      for (let i = 0; i < n; i++) this.out[offset + i] += c * u[i] - s * v[i];
+    }
+    for (let i = 0; i < n; i++) this.out[offset + i] *= this.window[i];
+  }
+  send(id, seq, input, m) {
+    const bytes = pack(this.side, m, id, seq, this.mode, input);
+    const phases = new Uint8Array(12), per = 1 << m;
+    this.symbol(0, this.side, m, 0);
+    let j = 1;
+    for (let i = 0; i < bytes.length; i += 3) {
+      const bits = bytes[i] * 65536 + bytes[i + 1] * 256 + bytes[i + 2];
+      for (let a = 0; a < per; a++) this.symbol(j++, this.side, m, bits, phases);
+    }
+    this.pos = 0;
+    this.end = j * this.L;
+  }
+  unpack(m) {
+    let bytes = [];
+    for (let o = 0; o < this.blocks * 24; o += 24) {
+      let word = 0;
+      for (let i = 0; i < 24; i++) if (this.val[o + i] < 0) word |= 1 << i;
+      bytes.push(word >> 16, word >> 8 & 255, word & 255);
+    }
+    return unpack(Uint8Array.from(bytes), this.side, m, this.mode);
+  }
+  output() {
+    let x = this.pos < this.end ? this.out[this.pos++] : 0;
+    for (let j = 0; j < this.coeff.length; j++) {
+      let f = this.coeff[j], y = f[0] * x + f[6];
+      f[6] = f[1] * x - f[4] * y + f[7];
+      f[7] = f[2] * x - f[5] * y;
+      x = y;
+    }
+    return x;
+  }
+  // Correlate the downsampled complex envelope with the opposite role’s reference.
+  match() {
+    const n = this.N, d = this.stride, i = this.idx;
+    this.energy += this.u * this.u + this.v * this.v - this.re[i] ** 2 - this.im[i] ** 2;
+    this.re[i] = this.u;
+    this.im[i] = this.v;
+    this.u = this.v = 0;
+    this.idx = (i + 1) % n;
+    if (this.time < this.lock || this.energy < 1e-10) return;
+    let a = 0, b = 0, k = this.idx;
+    for (let j = 0; j < n; j++) {
+      a += this.re[k] * this.refR[j] + this.im[k] * this.refI[j];
+      b += this.im[k] * this.refR[j] - this.re[k] * this.refI[j];
+      if (++k === n) k = 0;
+    }
+    let corr = (a * a + b * b) / (this.energy * this.refEnergy);
+    if (corr > 0.31 && corr > this.top) {
+      this.top = corr;
+      this.when = this.time;
+    }
+    if (this.top && this.time - this.when > 16e-4 * this.r) {
+      let start = this.when - n * d;
+      if (start >= 0 && this.waiting.length < 10) this.waiting.push({ start, m: 0 });
+      this.top = 0;
+    }
+  }
+  // Compare adjacent symbols to remove fixed channel phase. Compensate for
+  // fractional symbol rounding across 44.1/48 kHz devices.
+  decode(start, m) {
+    const L = this.L, h = this.history, H = h.length;
+    this.val.fill(0);
+    const cnt = this.blocks, per = 1 << m;
+    for (let j = 0; j <= cnt * per; j++) {
+      const off = Math.floor((j - 1) / per) * 24;
+      let first = (start + j * L + this.start) % H;
+      for (let k = 0; k < 12; k++) {
+        let [u, v] = this.tables[k], a = 0, b = 0, p = first;
+        for (let i = this.start; i < this.start + this.size; i++) {
+          a += h[p] * u[i];
+          b -= h[p] * v[i];
+          if (++p === H) p = 0;
+        }
+        if (!j) {
+          this.a[k] = a;
+          this.b[k] = b;
+          continue;
+        }
+        const u0 = a * this.a[k] + b * this.b[k], v0 = b * this.a[k] - a * this.b[k], angle = this.drift[k];
+        this.a[k] = a;
+        this.b[k] = b;
+        const re = u0 * Math.cos(angle) + v0 * Math.sin(angle), im = v0 * Math.cos(angle) - u0 * Math.sin(angle);
+        if (!m) {
+          let q = Math.abs(re) > Math.abs(im) ? re < 0 ? 2 : 0 : im < 0 ? 3 : 1;
+          this.val[off + k * 2] = q & 1 ? -1 : 1;
+          this.val[off + k * 2 + 1] = q & 2 ? -1 : 1;
+        } else this.val[off + (j - 1) % 2 * 12 + ((j - 1) % per >= 2 ? (k + 5) % 12 : k)] += re;
+      }
+    }
+    return this.unpack(m);
+  }
+  input(x) {
+    const i = this.time % this.stride;
+    this.u += x * this.c[i];
+    this.v += x * this.s[i];
+    this.history[this.time % this.history.length] = x;
+    this.time++;
+    if (i + 1 !== this.stride) return;
+    this.match();
+    for (let j = this.waiting.length - 1; j >= 0; j--) {
+      let w = this.waiting[j];
+      if (this.time < w.start + (1 + this.blocks * (1 << w.m)) * this.L) continue;
+      let msg = this.decode(w.start, w.m);
+      if (++w.m > 2) this.waiting.splice(j, 1);
+      if (msg) {
+        this.waiting.length = 0;
+        this.top = 0;
+        this.lock = this.time + 5e-3 * this.r;
+        return msg;
+      }
+    }
+  }
+};
+
+// src/dsp/guard.js
+var SoundGuard = class {
+  constructor(rate) {
+    this.filter = audibleFilter[rate].map((s) => [...s, 0, 0]);
+    this.period = rate / 5;
+    this.sum = this.samples = this.windows = this.baseline = this.high = 0;
+  }
+  unsafe(sample, active) {
+    for (const f of this.filter) {
+      const y = f[0] * sample + f[6];
+      f[6] = f[1] * sample - f[4] * y + f[7];
+      f[7] = f[2] * sample - f[5] * y;
+      sample = y;
+    }
+    this.sum += sample * sample;
+    if (++this.samples < this.period) return false;
+    const p = this.sum / this.period;
+    this.samples = this.sum = 0;
+    if (++this.windows <= 3) {
+      this.baseline += p / 3;
+      return false;
+    }
+    if (!active) return false;
+    const rise = 10 * Math.log10((p + 1e-14) / (this.baseline + 1e-14));
+    this.high = rise >= 6 ? this.high + 1 : 0;
+    return this.high >= 2;
+  }
+};
+
+// src/transport/session.js
+var Session = class {
+  constructor(rate, { role, id, mode }, emit) {
+    this.rate = rate;
+    this.guest = role === "guest";
+    this.id = id;
+    this.emit = emit;
+    this.codec = new Codec(rate, +this.guest, mode);
+    this.guard = new SoundGuard(rate);
+    this.local = new Uint8Array();
+    this.seq = -1;
+    this.frame = 0;
+    this.last = 0;
+    this.profile = 0;
+    this.pending = false;
+    this.dead = false;
+    this.loss = 0;
+    this.streak = 0;
+    this.received = 0;
+  }
+  finish(reason) {
+    this.dead = true;
+    this.emit({ kind: "end", reason });
+  }
+  transmit() {
+    this.seq = (this.seq + 1) % 32;
+    this.sent = this.frame;
+    this.pending = true;
+    this.codec.send(this.id, this.seq, this.local, this.profile);
+  }
+  receive(msg) {
+    let rtt = null;
+    if (this.guest) {
+      if (!this.last) this.id = msg.id;
+      if (this.id !== msg.id || msg.seq === this.seq) return;
+      this.seq = msg.seq;
+      this.profile = msg.m;
+      this.codec.send(this.id, msg.seq, this.local, msg.m);
+    } else {
+      if (!this.pending || msg.seq !== this.seq || msg.id !== this.id || msg.m !== this.profile)
+        return;
+      this.pending = false;
+      this.streak = 0;
+      rtt = 1e3 * (this.frame - this.sent) / this.rate;
+    }
+    this.last = this.frame;
+    this.received++;
+    this.emit({
+      kind: "data",
+      bytes: msg.input,
+      stats: {
+        profile: this.profile,
+        rttMs: rtt,
+        received: this.received,
+        timeouts: this.guest ? null : this.loss
+      }
+    });
+  }
+  step(sample) {
+    if (this.dead) return 0;
+    this.frame++;
+    if (this.guard.unsafe(sample, this.last > 0 || this.pending)) {
+      this.finish("Sound below 19 kHz increased. Stop both devices and check the room.");
+      return 0;
+    }
+    if (this.frame === this.rate * 0.6) this.emit({ kind: "ready" });
+    if (this.frame < this.rate * 0.66) return 0;
+    const msg = this.codec.input(sample);
+    if (msg) this.receive(msg);
+    if (this.frame > this.rate * 420) this.finish("Seven-minute audio limit reached.");
+    if (this.frame - this.last > this.rate * (this.last ? 10 : 35))
+      this.finish("No peer signal. Start the guest first and check both microphones.");
+    if (!this.guest && !this.dead) {
+      if (this.pending && this.frame - this.sent > this.rate * [0.46, 0.65, 1.05][this.profile]) {
+        this.pending = false;
+        this.loss++;
+        if (++this.streak >= 3) {
+          if (this.profile === 2) this.finish("No valid replies. Try moving closer.");
+          else {
+            this.profile++;
+            this.streak = 0;
+          }
+        }
+      }
+      if (!this.pending && !this.dead) this.transmit();
+    }
+    return this.dead ? 0 : this.codec.output();
+  }
+};
+
+// src/worklet.js
+var ChirpProcessor = class extends AudioWorkletProcessor {
+  constructor(options) {
+    super();
+    this.session = new Session(
+      sampleRate,
+      options.processorOptions,
+      (msg) => this.port.postMessage(msg)
+    );
+    this.port.onmessage = (e) => {
+      this.session.local = e.data;
+    };
+  }
+  process(inputs, outputs) {
+    const source = inputs[0][0], dest = outputs[0][0];
+    if (source) for (let i = 0; i < dest.length; i++) dest[i] = this.session.step(source[i]);
+    return !this.session.dead;
+  }
+};
+registerProcessor("chirp-v1", ChirpProcessor);

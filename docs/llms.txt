@@ -1,0 +1,23 @@
+# Chirp
+
+> Experimental browser SDK for short, local, two-way communication between nearby speakers and microphones. JavaScript ESM with TypeScript declarations. No server needed after caching. No npm registry release.
+
+## Integration references
+
+- [Public types](https://kucukkanat.github.io/chirp/lib/chirp.d.ts)
+- [Working HTML example and API](https://kucukkanat.github.io/chirp/guide.html#messages)
+- [Application module](https://kucukkanat.github.io/chirp/lib/chirp.js)
+- [Required audio worklet](https://kucukkanat.github.io/chirp/lib/worklet.js)
+- [Messages demo source](https://github.com/kucukkanat/chirp/blob/main/docs/messages/messages.js)
+- [State demo source](https://github.com/kucukkanat/chirp/blob/main/docs/hockey/hockey.js)
+- [Test suite](https://github.com/kucukkanat/chirp/tree/main/test)
+
+## Implementation contract
+
+1. Serve lib/chirp.js and lib/worklet.js together from the app origin as JavaScript over HTTPS or localhost. Cache both for offline use. With a bundler install github:kucukkanat/chirp, import @kucukkanat/chirp and explicitly serve docs/lib/worklet.js via workletUrl. Pin the same revision for both.
+2. Ask both users before using audio. Use low speaker volume, no headphones, devices 10–20 cm apart. Stop if audible. Hardware filtering may prevent links. No confidentiality, authentication or secure pairing. Never send secrets. Render peer content as text.
+3. On each device call createChirp({role, mode, onStatus, onMessage, onState, onStats}). Only role is required. Start the guest first. Call link.start() from a tap. Catch rejection. A resolved start means the audio graph is open. Wait for onStatus('connected') before send.
+4. Choose the same mode at both ends. In messages mode (default), await each link.send(text) sequentially. Limit 1–160 UTF-8 bytes using TextEncoder. onMessage(text) receives reassembled text. Closure before receipt leaves delivery uncertain.
+5. In state mode call link.setState(Uint8Array) after start resolves. Send complete 1–10 byte snapshots. onState(bytes, stats) may repeat values or skip updates. Agree on and validate a binary schema. Use onStats(stats) to observe profile, received, rttMs and timeouts. The last two are null on the guest.
+6. Call link.close() on teardown. Listen for closed and the optional reason. A hidden tab, lost signal, sound guard or seven-minute timeout can end the session. Reconnect with new instances. Never loop automatic mic restarts.
+7. Test local UI without hardware via Messages local echo and Hockey practice. Validate the real acoustic link on two devices. Never report simulated timing as measured hardware latency.

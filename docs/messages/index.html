@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>Messages · Chirp</title>
+    <link rel="icon" href="../assets/icon.svg" />
+    <link rel="apple-touch-icon" href="../assets/icon.png" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <meta name="theme-color" content="#4809cf" />
+    <link rel="stylesheet" href="../site.css" />
+    <link rel="stylesheet" href="messages.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <a class="brand" href="../">Chirp</a><small id="offline">Saving…</small
+        ><a href="../">← Docs</a>
+      </header>
+      <section class="sheet">
+        <div class="bar">
+          <div>
+            <h1>Messages</h1>
+            <div id="status" role="status">Choose a role</div>
+          </div>
+          <button hidden id="end">Disconnect</button>
+        </div>
+        <div id="thread" aria-live="polite">
+          <div id="setup">
+            <div class="bubbles" aria-hidden="true">
+              <div>•••</div>
+              <div>✳</div>
+            </div>
+            <h2>Pass a note</h2>
+            <p>
+              Open Messages on both phones. Start the guest first, then the host. Allow both
+              microphones.
+            </p>
+            <div class="choices">
+              <button id="guest">Join as guest</button><button id="host">Host</button>
+            </div>
+            <button id="loop">Try a local echo</button>
+          </div>
+        </div>
+        <div id="notice">
+          Keep devices 10–20 cm apart. Use low volume and no headphones. Stop if tones are audible.
+          Messages are public to nearby listeners.
+        </div>
+        <form>
+          <input
+            aria-label="Message"
+            id="text"
+            placeholder="Write a message"
+            disabled
+            autocomplete="off"
+            maxlength="160"
+          /><button id="send" disabled aria-label="Send message">↑</button>
+        </form>
+        <div id="counter">0 / 160 bytes</div>
+      </section>
+    </main>
+    <script type="module" src="messages.js"></script>
+  </body>
+</html>

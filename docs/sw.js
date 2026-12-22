@@ -1,0 +1,17 @@
+const cacheName='chirp-pages-c6c14506f96a79'
+const files=["assets/coil.js","assets/fonts/body.woff2","assets/fonts/head.woff2","assets/fonts/mono.woff2","assets/hockey.png","assets/icon.png","assets/icon.svg","assets/messages.png","assets/spring.png","guide.html","hockey/hockey.js","hockey/index.html","hockey/manifest.webmanifest","hockey/physics.js","index.html","lib/chirp.d.ts","lib/chirp.js","lib/worklet.js","llms.txt","messages/index.html","messages/manifest.webmanifest","messages/messages.css","messages/messages.js","offline.js","site.css","site.js","./","hockey/","messages/"]
+self.addEventListener('install',event=>event.waitUntil((async()=>{
+ const cache=await caches.open(cacheName)
+ await cache.addAll(files.map(f=>new Request(new URL(f,self.location.href),{cache:'reload'})))
+ await self.skipWaiting()
+})()))
+self.addEventListener('activate',event=>event.waitUntil((async()=>{
+ await self.clients.claim()
+ const keys=await caches.keys()
+ await Promise.all(keys.filter(k=>k.startsWith('chirp-pages-')&&k!==cacheName).map(k=>caches.delete(k)))
+})()))
+self.addEventListener('fetch',event=>{
+ const req=event.request
+ if(req.method!=='GET'||!req.url.startsWith(self.registration.scope))return
+ event.respondWith(caches.open(cacheName).then(cache=>cache.match(req,{ignoreSearch:true})).then(res=>res||fetch(req)))
+})

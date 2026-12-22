@@ -1,0 +1,151 @@
+import { Messages } from './transport/messages.js'
+import { CAPACITY } from './transport/frame.js'
+export { MAX_TEXT_BYTES } from './transport/messages.js'
+export { CAPACITY } from './transport/frame.js'
+
+export function isSupported() {
+  return !!(
+    globalThis.isSecureContext &&
+    globalThis.AudioContext &&
+    globalThis.AudioWorkletNode &&
+    globalThis.navigator?.mediaDevices?.getUserMedia
+  )
+}
+
+// Creating a link does not touch the microphone. Each link owns one audio
+// context and cannot be restarted after close, even during a permission prompt.
+export function createChirp(options = {}) {
+  const {
+    role,
+    mode = 'messages',
+    workletUrl = new URL('../docs/lib/worklet.js', import.meta.url),
+    onStatus,
+    onMessage,
+    onState,
+    onStats,
+  } = options
+  if (!['host', 'guest'].includes(role)) throw new TypeError('Set role to host or guest.')
+  if (!['messages', 'state'].includes(mode)) throw new TypeError('Set mode to messages or state.')
+  let status = 'idle',
+    ctx,
+    stream,
+    source,
+    node,
+    deadline
+  const change = (next, reason) => {
+    status = next
+    onStatus?.(next, reason)
+  }
+  const inbox = new Messages(
+    (bytes) => node.port.postMessage(bytes),
+    (text) => onMessage?.(text),
+  )
+  const hide = () => {
+    if (document.hidden) close('Page hidden.')
+  }
+  const leave = () => close('Page closed.')
+  function close(reason = 'Closed.') {
+    if (status === 'closed') return
+    clearTimeout(deadline)
+    if (ctx) {
+      ctx.onstatechange = null
+      document.removeEventListener('visibilitychange', hide)
+      window.removeEventListener('pagehide', leave)
+      if (node) {
+        node.port.onmessage = null
+        node.onprocessorerror = null
+        node.port.close()
+        node.disconnect()
+      }
+      source?.disconnect()
+      stream?.getTracks().forEach((track) => track.stop())
+      ctx.close().catch(() => {})
+    }
+    inbox.close()
+    change('closed', reason)
+  }
+  function receive({ data }) {
+    if (status === 'closed') return
+    if (data.kind === 'end') return close(data.reason)
+    if (data.kind === 'ready') {
+      clearTimeout(deadline)
+      change('ready')
+      return
+    }
+    if (status !== 'connected') change('connected')
+    if (status === 'closed') return
+    if (mode === 'messages') inbox.receive(data.bytes)
+    else if (data.bytes.length) onState?.(data.bytes, data.stats)
+    onStats?.(data.stats)
+  }
+  function checkOpen() {
+    if (status === 'closed') throw new Error('Link closed during startup.')
+  }
+  async function start() {
+    if (status !== 'idle') throw new Error('Create a fresh link for each session.')
+    try {
+      if (!isSupported())
+        throw new Error('Use HTTPS or localhost in a browser with Web Audio and microphone access.')
+      change('starting')
+      checkOpen()
+      ctx = new AudioContext({ latencyHint: 'interactive' })
+      document.addEventListener('visibilitychange', hide)
+      window.addEventListener('pagehide', leave)
+      await ctx.resume()
+      checkOpen()
+      const mic = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          autoGainControl: false,
+          noiseSuppression: false,
+          echoCancellation: false,
+        },
+      })
+      if (status === 'closed') mic.getTracks().forEach((t) => t.stop())
+      checkOpen()
+      stream = mic
+      if (![44100, 48000].includes(ctx.sampleRate))
+        throw new Error('Use a 44.1 or 48 kHz audio route. Disconnect headphones.')
+      await ctx.audioWorklet.addModule(workletUrl)
+      checkOpen()
+      if (ctx.state !== 'running') throw new Error('Audio interrupted. Tap to start again.')
+      const id = 1 + Math.floor(Math.random() * 255)
+      source = ctx.createMediaStreamSource(stream)
+      node = new AudioWorkletNode(ctx, 'chirp-v1', {
+        outputChannelCount: [1],
+        processorOptions: { role, id, mode },
+      })
+      node.port.onmessage = receive
+      node.onprocessorerror = () => close('Audio processing failed.')
+      ctx.onstatechange = () => {
+        if (ctx.state !== 'running') close('Audio interrupted.')
+      }
+      stream.getAudioTracks()[0].onended = () => close('Microphone disconnected.')
+      deadline = setTimeout(() => close('No microphone samples received.'), 5000)
+      source.connect(node)
+      node.connect(ctx.destination)
+    } catch (err) {
+      close(err.message)
+      throw err
+    }
+  }
+  return {
+    get status() {
+      return status
+    },
+    start,
+    close,
+    async send(text) {
+      if (mode !== 'messages' || status !== 'connected')
+        throw new Error('Wait for a connected messages link.')
+      return inbox.send(text)
+    },
+    setState(bytes) {
+      if (mode !== 'state' || !node || status === 'closed')
+        throw new Error('Start a state link first.')
+      if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > CAPACITY)
+        throw new RangeError('Expected 1–10 bytes in a Uint8Array.')
+      node.port.postMessage(bytes)
+    },
+  }
+}

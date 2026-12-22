@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Chirp — Offline data over sound</title>
+    <meta
+      name="description"
+      content="A browser library for exchanging short messages and live state over sound. Play air hockey and send nearby messages offline."
+    />
+    <link rel="icon" href="assets/icon.svg" />
+    <link rel="stylesheet" href="site.css" />
+    <meta name="theme-color" content="#4100bd" />
+  </head>
+  <body>
+    <div class="hero">
+      <header>
+        <a class="brand" href="./">Chirp</a>
+        <nav>
+          <a href="guide.html">Docs</a><a href="guide.html#api">API</a><a href="#demos">Demos</a
+          ><a href="https://github.com/kucukkanat/chirp">GitHub ↗</a>
+        </nav>
+      </header>
+      <div class="wrap">
+        <div class="headline">
+          <div class="tag">JavaScript library · v0.1.0</div>
+          <h1>Chirp</h1>
+          <h2>Offline data over sound</h2>
+          <p>
+            Connect two nearby browsers through their speakers and microphones. Send a message or
+            share live game state, even in airplane mode.
+          </p>
+          <div class="buttons">
+            <a class="btn" href="guide.html">Get started →</a
+            ><a class="btn ghost" href="#demos">Try the demos ↓</a>
+          </div>
+        </div>
+        <div class="scene">
+          <canvas
+            id="coil"
+            aria-label="Orange 3D coil. Drag sideways or press the arrow keys to rotate."
+            tabindex="0"
+          ></canvas>
+        </div>
+        <div class="drag">↔ Drag to twist <button id="pause">Ⅱ Pause</button></div>
+      </div>
+    </div>
+    <div class="strip" aria-hidden="true">
+      <span
+        >✳ &nbsp; Web Audio &nbsp; • &nbsp; No pairing server &nbsp; • &nbsp; UTF-8 messages &nbsp;
+        • &nbsp; Live state &nbsp; • &nbsp; TypeScript types &nbsp; • &nbsp; No runtime dependencies
+        &nbsp; ✳ &nbsp; Web Audio &nbsp; • &nbsp; No pairing server &nbsp; • &nbsp; UTF-8 messages
+        &nbsp; • &nbsp; Live state &nbsp; • &nbsp; TypeScript types &nbsp; • &nbsp; No runtime
+        dependencies</span
+      >
+    </div>
+    <section class="wrap" id="demos">
+      <div class="eyebrow">01 / Playground</div>
+      <h2 class="sectiontitle">Two phones. One link.</h2>
+      <p style="margin-top: 20px; max-width: 660px">
+        Open the same demo on both devices, about 10–20 cm apart. Use low volume in a quiet room.
+        Some devices filter high frequencies. Stop if you hear tones.
+      </p>
+      <div class="grid">
+        <a class="demo pink fade" href="hockey/"
+          ><span class="play">↗</span>
+          <h3>Air Hockey</h3>
+          <p>Play a five-minute match or take on the CPU without a microphone.</p>
+          <div class="preview">
+            <img alt="Air Hockey in practice mode" src="assets/hockey.png" /></div
+        ></a>
+        <a class="demo orange fade" href="messages/"
+          ><span class="play">↗</span>
+          <h3>Messages</h3>
+          <p>Pass a note through the air and watch for a delivery receipt.</p>
+          <div class="preview"><img alt="Chirp messaging demo" src="assets/messages.png" /></div
+        ></a>
+      </div>
+    </section>
+    <section class="dark">
+      <div class="wrap grid fade">
+        <div>
+          <div class="eyebrow">02 / Quick start</div>
+          <h2 class="sectiontitle">Listen first.</h2>
+          <p>
+            Start a guest from a button tap, then open a host on the second device. Chirp runs the
+            audio loop in an AudioWorklet. Your app handles the messages.
+          </p>
+          <a class="btn" href="guide.html#start">Build a pair →</a>
+        </div>
+        <div class="terminal">
+          <div class="row"><small>Guest · JavaScript</small><button class="copy">Copy</button></div>
+          <pre><code>import { createChirp } from './lib/chirp.js'
+
+const guest = createChirp({
+  role: 'guest',
+  onMessage: text =&gt; console.log(text),
+  onStatus: status =&gt; console.log(status)
+})
+
+document.querySelector('button').onclick =
+  () =&gt; guest.start().catch(console.error)</code></pre>
+        </div>
+      </div>
+    </section>
+    <footer>
+      <a class="brand" href="./">Chirp</a>
+      <nav>
+        <a href="guide.html">Guide</a><a href="llms.txt">llms.txt</a
+        ><a href="https://github.com/kucukkanat/chirp">GitHub ↗</a>
+      </nav>
+    </footer>
+    <script src="site.js" defer></script>
+    <script type="module" src="assets/coil.js"></script>
+  </body>
+</html>

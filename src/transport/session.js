@@ -1,0 +1,93 @@
+import { Codec } from '../dsp/codec.js'
+import { SoundGuard } from '../dsp/guard.js'
+
+// One outstanding host frame. The guest replies immediately with the same
+// sequence. Deadlines use sample counts, independent of UI scheduling.
+export class Session {
+  constructor(rate, { role, id, mode }, emit) {
+    this.rate = rate
+    this.guest = role === 'guest'
+    this.id = id
+    this.emit = emit
+    this.codec = new Codec(rate, +this.guest, mode)
+    this.guard = new SoundGuard(rate)
+    this.local = new Uint8Array()
+    this.seq = -1
+    this.frame = 0
+    this.last = 0
+    this.profile = 0
+    this.pending = false
+    this.dead = false
+    this.loss = 0
+    this.streak = 0
+    this.received = 0
+  }
+  finish(reason) {
+    this.dead = true
+    this.emit({ kind: 'end', reason })
+  }
+  transmit() {
+    this.seq = (this.seq + 1) % 32
+    this.sent = this.frame
+    this.pending = true
+    this.codec.send(this.id, this.seq, this.local, this.profile)
+  }
+  receive(msg) {
+    let rtt = null
+    if (this.guest) {
+      if (!this.last) this.id = msg.id
+      if (this.id !== msg.id || msg.seq === this.seq) return
+      this.seq = msg.seq
+      this.profile = msg.m
+      this.codec.send(this.id, msg.seq, this.local, msg.m)
+    } else {
+      if (!this.pending || msg.seq !== this.seq || msg.id !== this.id || msg.m !== this.profile)
+        return
+      this.pending = false
+      this.streak = 0
+      rtt = (1000 * (this.frame - this.sent)) / this.rate
+    }
+    this.last = this.frame
+    this.received++
+    this.emit({
+      kind: 'data',
+      bytes: msg.input,
+      stats: {
+        profile: this.profile,
+        rttMs: rtt,
+        received: this.received,
+        timeouts: this.guest ? null : this.loss,
+      },
+    })
+  }
+  step(sample) {
+    if (this.dead) return 0
+    this.frame++
+    if (this.guard.unsafe(sample, this.last > 0 || this.pending)) {
+      this.finish('Sound below 19 kHz increased. Stop both devices and check the room.')
+      return 0
+    }
+    if (this.frame === this.rate * 0.6) this.emit({ kind: 'ready' })
+    if (this.frame < this.rate * 0.66) return 0
+    const msg = this.codec.input(sample)
+    if (msg) this.receive(msg)
+    if (this.frame > this.rate * 420) this.finish('Seven-minute audio limit reached.')
+    if (this.frame - this.last > this.rate * (this.last ? 10 : 35))
+      this.finish('No peer signal. Start the guest first and check both microphones.')
+    if (!this.guest && !this.dead) {
+      if (this.pending && this.frame - this.sent > this.rate * [0.46, 0.65, 1.05][this.profile]) {
+        this.pending = false
+        this.loss++
+        if (++this.streak >= 3) {
+          if (this.profile === 2) this.finish('No valid replies. Try moving closer.')
+          else {
+            this.profile++
+            this.streak = 0
+          }
+        }
+      }
+      if (!this.pending && !this.dead) this.transmit()
+    }
+    return this.dead ? 0 : this.codec.output()
+  }
+}

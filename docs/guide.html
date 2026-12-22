@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Developer guide · Chirp</title>
+    <link rel="icon" href="assets/icon.svg" />
+    <link rel="stylesheet" href="site.css" />
+    <style>
+      .guide {
+        display: grid;
+        grid-template-columns: 215px minmax(0, 765px);
+        gap: 7%;
+        padding: 52px 0 96px;
+      }
+      aside {
+        align-self: start;
+        position: sticky;
+        top: 40px;
+      }
+      aside a {
+        display: block;
+        font-weight: 700;
+        text-decoration: none;
+        padding: 7px 0;
+      }
+      aside a:hover,
+      article a {
+        color: var(--violet);
+      }
+      article {
+        min-width: 0;
+      }
+      article h1 {
+        font-size: clamp(46px, 6vw, 78px);
+      }
+      article h2 {
+        font-size: clamp(33px, 4vw, 47px);
+        border-top: 1px solid #2410392e;
+        padding-top: 37px;
+        margin: 58px 0 20px;
+      }
+      article h3 {
+        margin: 28px 0 10px;
+        font-size: 21px;
+      }
+      article p,
+      article ul {
+        margin: 14px 0;
+      }
+      article :is(p, li) code {
+        color: #5704ad;
+        overflow-wrap: anywhere;
+      }
+      article .terminal {
+        color: white;
+        margin: 20px 0;
+      }
+      .terminal pre {
+        padding-bottom: 18px;
+      }
+      aside .eyebrow {
+        margin: 14px 0;
+      }
+      .note {
+        padding: 10px 24px;
+        border-left: 5px solid var(--orange);
+        background: #ffefd7;
+        border-radius: 0 12px 12px 0;
+      }
+      dl {
+        display: grid;
+        grid-template-columns: minmax(0, 27%) auto;
+        gap: 14px 20px;
+      }
+      dt {
+        font: 650 14px var(--mono);
+        color: #4b0cab;
+        overflow-wrap: anywhere;
+      }
+      dd {
+        margin: 0;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      @media (max-width: 750px) {
+        .guide {
+          display: block;
+          padding-top: 15px;
+        }
+        aside {
+          position: static;
+          margin-bottom: 32px;
+        }
+        aside a {
+          display: inline-block;
+          margin-right: 14px;
+          font-size: 14px;
+        }
+        aside .eyebrow {
+          display: none;
+        }
+        pre {
+          font-size: 12px;
+        }
+        dl {
+          display: block;
+        }
+        dd {
+          margin: 6px 0 20px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="./">Chirp</a>
+      <nav>
+        <a href="hockey/">Hockey</a><a href="messages/">Messages</a><a href="llms.txt">llms.txt</a>
+      </nav>
+    </header>
+    <div class="wrap guide">
+      <aside>
+        <div class="eyebrow">On this page</div>
+        <a href="#start">Quick start</a><a href="#install">Install</a
+        ><a href="#messages">Send text</a><a href="#state">Share state</a
+        ><a href="#api">API reference</a><a href="#audio">How it works</a
+        ><a href="#offline">Offline setup</a><a href="#debug">Troubleshooting</a
+        ><a href="#tests">Testing</a>
+      </aside>
+      <article>
+        <div class="eyebrow">Chirp / Browser SDK · 0.1.0</div>
+        <h1 id="start">Your first link</h1>
+        <p>
+          Chirp connects a pair of nearby browsers with sound. Choose messages for short notes that
+          need a receipt, or state for a live value that can replace an older one. The library uses
+          the built-in mic and speaker. No signaling server or WebSocket is involved.
+        </p>
+        <div class="note">
+          <p>
+            <b>Before transmitting</b> Ask both people first. Use low volume in a quiet, private
+            room with the phones 10–20 cm apart. Avoid headphones and stop if anyone hears tones.
+            Signals can be intercepted or spoofed. Never send secrets.
+          </p>
+        </div>
+        <p>
+          Try <a href="messages/">Messages</a> on two phones, or use its local echo to explore the
+          UI without audio. <a href="hockey/">Air Hockey</a> includes a CPU practice mode.
+        </p>
+        <h2 id="install">Install</h2>
+        <p>
+          Download <a href="lib/chirp.js" download>chirp.js</a>,
+          <a href="lib/worklet.js" download>worklet.js</a> and optionally
+          <a href="lib/chirp.d.ts" download>chirp.d.ts</a>. Save them together under
+          <code>lib/</code> on your own origin. Use HTTPS or localhost. The library needs no build
+          step in a browser.
+        </p>
+        <div class="terminal">
+          <div class="row"><small>Shell</small><button class="copy">Copy</button></div>
+          <pre><code>mkdir -p lib
+base=https://kucukkanat.github.io/chirp/lib
+for file in chirp.js worklet.js chirp.d.ts; do
+  curl -fsSL "$base/$file" -o "lib/$file"
+done</code></pre>
+        </div>
+        <p>
+          Using a bundler? Install from GitHub with
+          <code>npm install github:kucukkanat/chirp</code>, import from
+          <code>@kucukkanat/chirp</code> and copy
+          <code>node_modules/@kucukkanat/chirp/docs/lib/worklet.js</code> to your static assets. Set
+          <code>workletUrl</code> to the served URL. Pin a commit for reproducible builds. The
+          package has not been published to the npm registry.
+        </p>
+        <h2 id="messages">Send a message</h2>
+        <p>
+          Save this file next to <code>lib/</code>. Open it on both devices. Tap Guest first, wait
+          for <code>ready</code>, then tap Host on the second device. When both say
+          <code>connected</code>, send a note from either end. Reload to establish another link.
+        </p>
+        <div class="terminal">
+          <div class="row"><small>index.html</small><button class="copy">Copy</button></div>
+          <pre><code>&lt;button id="guest"&gt;Guest&lt;/button&gt;
+&lt;button id="host"&gt;Host&lt;/button&gt;
+&lt;button id="send" disabled&gt;Send hello&lt;/button&gt;
+&lt;button id="stop"&gt;Stop&lt;/button&gt;
+&lt;pre id="log"&gt;&lt;/pre&gt;
+&lt;script type="module"&gt;
+import { createChirp } from './lib/chirp.js'
+const el = id =&gt; document.getElementById(id)
+const log = text =&gt; el('log').textContent += text + '\n'
+let link
+for (const role of ['guest', 'host']) {
+  el(role).onclick = async () =&gt; {
+    el('guest').disabled = el('host').disabled = true
+    link = createChirp({
+      role,
+      onMessage: text =&gt; log('Received ' + text),
+      onStatus(status, reason) {
+        log(reason ?? status)
+        el('send').disabled = status !== 'connected'
+      }
+    })
+    await link.start().catch(console.error)
+  }
+}
+el('send').onclick = async () =&gt; {
+  el('send').disabled = true
+  try {
+    await link.send('Hello 👋')
+    log('Delivery confirmed')
+  } catch (error) {
+    log(error.message)
+  } finally {
+    el('send').disabled = link.status !== 'connected'
+  }
+}
+el('stop').onclick = () =&gt; link?.close()
+&lt;/script&gt;</code></pre>
+        </div>
+        <p>
+          One send may be in flight per device. Each frame carries up to five UTF-8 bytes plus
+          sequencing and receipts. Short notes work best. An acknowledgment confirms reception by
+          the peer protocol. It cannot prove a person read the message. If the link closes before
+          confirmation, the peer may still have received it.
+        </p>
+        <h2 id="state">Share live state</h2>
+        <p>
+          Use the same mode on both phones. Replace the message setup with the following code inside
+          your button handler. Here <code>role</code> comes from the tapped button, and
+          <code>slider</code> and <code>peer</code> are range inputs with a maximum of 255.
+        </p>
+        <div class="terminal">
+          <div class="row"><small>JavaScript</small><button class="copy">Copy</button></div>
+          <pre><code>const link = createChirp({
+  role,
+  mode: 'state',
+  onState(bytes, stats) {
+    if (bytes.length === 1) peer.value = bytes[0]
+    if (stats.rttMs !== null) console.log(stats.rttMs)
+  }
+})
+await link.start()
+const update = () =&gt; {
+  if (link.status !== 'closed') {
+    link.setState(Uint8Array.of(slider.valueAsNumber))
+  }
+}
+slider.oninput = update
+update()</code></pre>
+        </div>
+        <p>
+          Publish a complete snapshot every time. The audio thread repeats the latest one. A
+          receiver may see duplicates and skip intermediate states. Use local prediction for
+          animation and only one authoritative scorekeeper. The
+          <a href="https://github.com/kucukkanat/chirp/tree/main/docs/hockey">hockey source</a>
+          demonstrates both.
+        </p>
+        <h2 id="api">API reference</h2>
+        <h3>createChirp(options) → Link</h3>
+        <p>
+          Creating a link is synchronous and requests no permissions. Each link has one session. See
+          the <a href="lib/chirp.d.ts">TypeScript declarations</a>.
+        </p>
+        <dl>
+          <dt>role</dt>
+          <dd>
+            Required. <code>'host'</code> starts the exchange. <code>'guest'</code> listens first
+            and automatically replies.
+          </dd>
+          <dt>mode</dt>
+          <dd>
+            <code>'messages'</code> by default, or <code>'state'</code>. Frames from the other mode
+            are rejected.
+          </dd>
+          <dt>workletUrl</dt>
+          <dd>
+            Optional string or URL for the worklet module. The browser build uses a sibling
+            worklet.js.
+          </dd>
+          <dt>onStatus</dt>
+          <dd>
+            Called with a status string and an optional close reason. The lifecycle is idle →
+            starting → ready → connected → closed. Closing may happen early.
+          </dd>
+          <dt>onMessage</dt>
+          <dd>
+            Receives a reassembled string. Treat it as untrusted text. Render with textContent.
+          </dd>
+          <dt>onState</dt>
+          <dd>Receives a Uint8Array and Stats for each nonempty snapshot.</dd>
+          <dt>onStats</dt>
+          <dd>
+            Receives Stats for valid peer frames in either mode, even when the payload is empty.
+          </dd>
+        </dl>
+        <h3>Link methods</h3>
+        <dl>
+          <dt>start()</dt>
+          <dd>
+            Call directly from a click or tap. Returns Promise&lt;void&gt; when the audio graph
+            starts. Wait for connected before sending text. A rejected start closes the link.
+          </dd>
+          <dt>send(text)</dt>
+          <dd>
+            Promise&lt;void&gt;. Resolves on the final receipt. Rejects for an unavailable link, a
+            simultaneous send, the wrong mode, a non-string, or a size outside 1–160 UTF-8 bytes.
+          </dd>
+          <dt>setState(bytes)</dt>
+          <dd>
+            Accepts a Uint8Array of 1–10 bytes after start resolves. Synchronously replaces the
+            queued value. Throws on invalid use.
+          </dd>
+          <dt>close()</dt>
+          <dd>
+            Stops audio, releases the mic and rejects a pending message. Safe to repeat. Create a
+            fresh link to reconnect.
+          </dd>
+          <dt>status</dt>
+          <dd>Read-only status string. Initial value is idle.</dd>
+        </dl>
+        <h3>Stats and exports</h3>
+        <p>
+          <code>received</code> counts valid peer frames. <code>profile</code> is 0, 1 or 2 in order
+          of increasing redundancy. <code>rttMs</code> is the latest full audio round trip.
+          <code>timeouts</code> counts missed reply deadlines. Both timing fields are null on
+          guests. <code>isSupported()</code> checks the secure context and browser APIs. It cannot
+          test the actual speaker or microphone. <code>MAX_TEXT_BYTES</code> is 160 and
+          <code>CAPACITY</code> is 10.
+        </p>
+        <h2 id="audio">How it works</h2>
+        <p>
+          Chirp alternates host and guest frames. An AudioWorklet finds a reference waveform,
+          decodes differential phase changes across 12 carriers from 20.4 to 21.5 kHz and checks the
+          frame CRC. The first profile uses 84 ms per frame, so two frames alone take about 168 ms.
+          Buffers, processing and missed replies add latency. The fallback profiles take 154 and 294
+          ms each.
+        </p>
+        <p>
+          The link expects 44.1 or 48 kHz audio and requests raw microphone settings. A device may
+          ignore those settings. A relative sound guard closes the local session after two 200 ms
+          windows at least 6 dB above its initial low-band baseline. It can react to speech and
+          cannot certify inaudibility.
+        </p>
+        <p>
+          Audio is processed locally. The library does not upload recordings. Pairing is automatic
+          and unauthenticated. Keep only one pair active within earshot. Close the link when idle.
+          Each session has a seven-minute limit and closes when the page is hidden.
+        </p>
+        <h2 id="offline">Offline setup</h2>
+        <p>
+          The demos cache both pages, scripts and fonts on first use. On iOS use Safari → Share →
+          Add to Home Screen for each demo. Launch each saved app online and check for Offline
+          ready. Test reopening with Airplane Mode on and Wi-Fi off. In your own app, cache the
+          HTML, application bundle, Chirp module and worklet module in your service worker.
+        </p>
+        <h2 id="debug">Troubleshooting</h2>
+        <ul>
+          <li>
+            <b>Mic denied</b> Allow access in site settings and start a fresh link from a user
+            gesture.
+          </li>
+          <li>
+            <b>Worklet fails</b> Check the module URL returns JavaScript, the browser policy allows
+            it and the app uses HTTPS. Avoid permission-restricted iframes.
+          </li>
+          <li>
+            <b>No replies</b> Start guest first. Use identical modes. Disconnect headsets, put both
+            screens in the foreground and bring phones closer. Some devices filter this band
+            entirely. Do not turn up volume to compensate.
+          </li>
+          <li>
+            <b>Interrupted</b> Check the close reason. Start new links on both devices. Messages are
+            held in memory only.
+          </li>
+        </ul>
+        <h2 id="tests">Testing</h2>
+        <p>
+          Run <code>npm ci</code> and <code>npm run check</code> for the reproducible build,
+          automated tests and type checks. Run <code>npm run test:browser</code> with Chromium
+          installed for demo and offline checks. The
+          <a href="https://github.com/kucukkanat/chirp/tree/main/test">test suite</a> includes
+          simulated noise, reflections and clock drift. Hardware performance needs a two-device test
+          in your environment.
+        </p>
+      </article>
+    </div>
+    <footer>
+      <a href="./" class="brand">Chirp</a>
+      <nav>
+        <a href="llms.txt">For agents</a><a href="https://github.com/kucukkanat/chirp">GitHub ↗</a>
+      </nav>
+    </footer>
+    <script defer src="site.js"></script>
+  </body>
+</html>
