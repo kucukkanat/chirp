@@ -7,7 +7,20 @@ export type Stats = {
   received: number
   timeouts: number | null
 }
+export type LinkQuality = Setting & {
+  state:
+    'listening' | 'searching' | 'connected' | 'weak' | 'reconnecting' | 'adapting' | 'interrupted'
+  ageMs: number | null
+  delivery: number | null
+  history: boolean[]
+  received: number
+  rttMs: number | null
+  gapMs: number | null
+  noiseChangeDb: number
+}
 export interface Options {
+  onQuality?: (quality: LinkQuality) => void
+  onGuard?: (paused: boolean) => void
   role: Role
   mode?: 'messages' | 'state' | 'diagnostics'
   bandHz?: BandHz

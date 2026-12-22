@@ -66,7 +66,11 @@ For bundlers, run `npm install github:kucukkanat/chirp`, import from `@kucukkana
 
 - **Messages** are 1–160 UTF-8 bytes. Await each receipt before sending again. A disconnect before receipt leaves delivery uncertain.
 - **State** uses `mode: 'state'` on both peers. Call `link.setState(bytes)` with a 1–10 byte Uint8Array after startup. Handle `onState(bytes, stats)` as a complete snapshot. Updates may repeat or skip. See the [game implementation](docs/hockey/hockey.js).
-- **Lifecycle** starts with a user gesture. Ready means the audio graph is listening. Connected means a peer frame arrived. Hiding the tab, losing signal or reaching seven minutes can close the link. Create a new link to reconnect.
+- **Lifecycle** starts with a user gesture. Ready means the audio graph is listening. Connected means a peer frame arrived. Signal loss triggers automatic recovery in the same session. Keep both tabs visible. A closed link requires a new instance.
+
+## Connection quality
+
+Tap the signal strip in either demo for recent deliveries, packet age, carrier band and noise change. Hockey pauses during dropouts. Messages retains drafts and retries pending fragments. The adaptive guard mutes output to check sudden noise rises, then resumes when the background stabilizes. Repeated rises that disappear when muted can still stop audio. Keep volume low and stop if anyone hears tones.
 
 ## Develop
 

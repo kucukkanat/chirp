@@ -1,3 +1,5 @@
+import { meter } from '../link-meter.js'
+const signal = meter()
 import { prepareHost } from '../host.js'
 import { tuning, range } from '../settings.js'
 import { createChirp, MAX_TEXT_BYTES } from '../lib/chirp.js'
@@ -6,7 +8,8 @@ const $ = (id) => document.getElementById(id)
 offline($('offline'))
 const draft = $('text'),
   thread = $('thread')
-let lastRole,
+let holding = false,
+  lastRole,
   received,
   link,
   connected = false,
@@ -32,6 +35,8 @@ function bubble(text, mine) {
 }
 function reset(reason, failed = false) {
   session++
+  signal.stop()
+  holding = false
   connected = busy = echo = false
   link?.close()
   link = null
@@ -69,7 +74,27 @@ async function start(role) {
     controls()
     return
   }
+  signal.start(role)
   link = createChirp({
+    onQuality(q) {
+      if (current !== session) return
+      signal.draw(q)
+      holding = ['reconnecting', 'adapting', 'interrupted'].includes(q.state)
+      if (!connected && role === 'host') {
+        $('status').textContent = holding ? 'Output paused' : 'Searching · ' + range(q.bandHz)
+      }
+      if (connected) {
+        $('status').textContent = holding
+          ? 'Chat stays open'
+          : role + ' · ' + q.received + ' received'
+        $('notice').textContent = holding
+          ? (q.state === 'adapting' ? 'Checking background noise. ' : 'Looking for your peer. ') +
+            'You can keep typing. Pending messages resume automatically.'
+          : 'Tap the signal panel for details. Stop if tones are audible.'
+      }
+      const note = thread.querySelector('.pending')
+      if (note) note.textContent = holding ? 'Waiting for link…' : 'Sending…'
+    },
     ...tuning,
     role,
     onListening(seconds) {
@@ -82,7 +107,6 @@ async function start(role) {
     onStats(stats) {
       if (current !== session) return
       received = stats.received
-      $('status').textContent = role + ' · ' + received + ' received · ' + range(stats.bandHz)
     },
     onStatus(status, reason) {
       if (current !== session) return
@@ -128,7 +152,8 @@ document.querySelector('form').onsubmit = async (e) => {
   const current = session,
     text = draft.value
   let note = bubble(text, true)
-  note.textContent = 'Sending…'
+  note.classList.add('pending')
+  note.textContent = holding ? 'Waiting for link…' : 'Sending…'
   busy = true
   draft.value = ''
   controls()
@@ -145,6 +170,7 @@ document.querySelector('form').onsubmit = async (e) => {
   } catch {
     note.textContent = 'Unconfirmed'
   } finally {
+    note.classList.remove('pending')
     if (current === session) {
       busy = false
       controls()

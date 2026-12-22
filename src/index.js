@@ -28,6 +28,8 @@ export function createChirp(options = {}) {
     onState,
     onStats,
     onSearch,
+    onQuality,
+    onGuard,
     onListening,
   } = options
   if (!['host', 'guest'].includes(role)) throw new TypeError('Set role to host or guest.')
@@ -40,6 +42,7 @@ export function createChirp(options = {}) {
     stream,
     source,
     node,
+    latestQuality,
     interruption,
     deadline
   const change = (next, reason) => {
@@ -81,6 +84,15 @@ export function createChirp(options = {}) {
     if (data.kind === 'ready') {
       clearTimeout(deadline)
       change('ready')
+      return
+    }
+    if (data.kind === 'quality') {
+      latestQuality = data.value
+      onQuality?.(data.value)
+      return
+    }
+    if (data.kind === 'guard') {
+      onGuard?.(data.paused)
       return
     }
     if (data.kind === 'listening') {
@@ -169,15 +181,16 @@ export function createChirp(options = {}) {
         if (ctx.state === 'running') {
           clearTimeout(interruption)
           interruption = undefined
-        } else if (ctx.state === 'closed' || status === 'connected' || role !== 'guest') {
+        } else if (ctx.state === 'closed') {
           close('Audio interrupted.')
         } else if (!interruption) {
+          if (latestQuality) onQuality?.({ ...latestQuality, state: 'interrupted' })
           // A route change may briefly interrupt Safari after mic permission.
           // Keep the existing track and try once, never reopen the microphone.
           interruption = setTimeout(() => {
             if (ctx.state !== 'running')
               close('Audio stayed paused. Check the microphone and tap Retry.')
-          }, 4000)
+          }, 8000)
           ctx.resume().catch(() => {})
         }
       }

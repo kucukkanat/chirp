@@ -288,6 +288,18 @@ update()</code></pre>
           </dd>
           <dt>onState</dt>
           <dd>Receives a Uint8Array and Stats for each nonempty snapshot.</dd>
+          <dt>onQuality</dt>
+          <dd>
+            In state and messages modes, receives a snapshot four times per second while audio is
+            running. Use <code>state</code> for live feedback. Values include listening, searching,
+            connected, weak, reconnecting, adapting and interrupted. <code>onStatus</code> tracks
+            the lifetime of the link. Keep it open during recovery.
+          </dd>
+          <dt>onGuard</dt>
+          <dd>
+            Receives true when output pauses for a noise check and false when output can resume.
+            Stop both devices if anyone hears tones.
+          </dd>
           <dt>onStats</dt>
           <dd>
             Receives Stats for valid peer frames in state or messages mode, even when the payload is
@@ -381,9 +393,28 @@ await scan.start()</code></pre>
         <p>
           The link expects 44.1 or 48 kHz audio and requests raw microphone settings. A device may
           ignore those settings. The worklet skips 1.4 seconds of microphone startup before
-          measuring a 600 ms baseline. A relative sound guard closes the local session after two 200
-          ms windows at least 6 dB above its initial low-band baseline. Very quiet baselines or
-          speech can cause false stops. The guard cannot certify inaudibility.
+          measuring a 600 ms baseline. The guard tracks gradual changes. Two 200 ms windows at least
+          6 dB above the moving baseline mute the output. After 400 ms for echoes to fade, Chirp
+          samples at least a second of background sound and resumes when the level stabilizes. If
+          the increase repeatedly vanishes during these checks, three such events in 15 seconds stop
+          audio as a precaution. The guard cannot certify inaudibility. Never raise volume to
+          overcome cabin noise.
+        </p>
+        <h3>Recovering a link</h3>
+        <p>
+          Keep both apps open. Hockey pauses play and Messages keeps the pending delivery while the
+          host retries the same session. Misses increase redundancy, then cycle the available bands.
+          After nine consecutive misses Chirp spaces probes farther apart. An explicit preset stays
+          on its chosen band. A new peer or a closed microphone requires a fresh session.
+        </p>
+        <p>
+          Tap the signal panel to inspect <code>history</code>, up to 16 boolean outcomes from
+          oldest to newest. <code>delivery</code> is the fraction received or null if unknown. The
+          host tracks replies, while the guest estimates misses from sequence gaps and may
+          undercount long gaps. <code>ageMs</code> is time since the last frame.
+          <code>rttMs</code> is host round-trip time and <code>gapMs</code> is guest interarrival
+          time. <code>noiseChangeDb</code> measures change relative to the moving baseline. It is
+          not a calibrated sound level.
         </p>
         <p>
           Audio is processed locally. The library does not upload recordings. Pairing is automatic

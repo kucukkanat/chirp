@@ -86,3 +86,39 @@ test('a blocked first band switches automatically on both devices', () => {
   assert.equal(b.band, 1)
   assert(events.some((e) => e.kind === 'search'))
 })
+test('a 14 second outage preserves both conversations and a partial delivery', async () => {
+  const rate = 44100,
+    a = endpoint(rate, 'host'),
+    b = endpoint(rate, 'guest')
+  const x = new Float32Array(794),
+    y = x.slice()
+  let seed = 5
+  const noise = () =>
+    ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32 - 0.5) * 0.0004
+  const text = 'Keep this message while the signal disappears.'
+  let receipt
+  for (let i = 0; i < rate * 34; i++) {
+    const j = i % x.length,
+      left = x[j],
+      right = y[j],
+      gain = i >= rate * 2 && i < rate * 16 ? 0 : 0.07
+    x[j] = a.session.step(noise() + right * gain)
+    y[j] = b.session.step(noise() + left * gain)
+    if (i % 128 === 0) {
+      a.tick()
+      b.tick()
+    }
+    if (i === rate * 1.5) receipt = a.messages.send(text)
+    if (i === rate * 15) {
+      for (const peer of [a, b])
+        assert.equal(peer.session.quality.snapshot(peer.session).state, 'reconnecting')
+      assert(a.messages.out)
+      assert.equal(b.inbox.length, 0)
+    }
+  }
+  assert.equal(a.messages.out, null)
+  assert.deepEqual(b.inbox, [text])
+  assert.equal(a.session.quality.snapshot(a.session).state, 'connected')
+  assert.equal(a.session.quality.history.length, 16)
+  await receipt
+})

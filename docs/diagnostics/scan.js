@@ -104,6 +104,10 @@ async function start(role) {
     role,
     mode: 'diagnostics',
     onDiagnostic: report,
+    onGuard(paused) {
+      if (paused) show('status', 'Measuring background noise · output muted')
+      else if (latest) show('status', 'Resuming scan…')
+    },
     onListening(seconds) {
       show('status', 'Ready · listening ' + seconds + 's · Start host on the other device')
     },

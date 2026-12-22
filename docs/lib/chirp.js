@@ -96,6 +96,8 @@ function createChirp(options = {}) {
     onState,
     onStats,
     onSearch,
+    onQuality,
+    onGuard,
     onListening
   } = options;
   if (!["host", "guest"].includes(role)) throw new TypeError("Set role to host or guest.");
@@ -103,7 +105,7 @@ function createChirp(options = {}) {
     throw new TypeError("Unknown link mode.");
   if (!BANDS.includes(bandHz) || ![0, 1, 2].includes(profile))
     throw new RangeError("Unsupported band or profile.");
-  let status = "idle", ctx, stream, source, node, interruption, deadline;
+  let status = "idle", ctx, stream, source, node, latestQuality, interruption, deadline;
   const change = (next, reason) => {
     status = next;
     onStatus?.(next, reason);
@@ -144,6 +146,15 @@ function createChirp(options = {}) {
     if (data.kind === "ready") {
       clearTimeout(deadline);
       change("ready");
+      return;
+    }
+    if (data.kind === "quality") {
+      latestQuality = data.value;
+      onQuality?.(data.value);
+      return;
+    }
+    if (data.kind === "guard") {
+      onGuard?.(data.paused);
       return;
     }
     if (data.kind === "listening") {
@@ -232,13 +243,14 @@ function createChirp(options = {}) {
         if (ctx.state === "running") {
           clearTimeout(interruption);
           interruption = void 0;
-        } else if (ctx.state === "closed" || status === "connected" || role !== "guest") {
+        } else if (ctx.state === "closed") {
           close("Audio interrupted.");
         } else if (!interruption) {
+          if (latestQuality) onQuality?.({ ...latestQuality, state: "interrupted" });
           interruption = setTimeout(() => {
             if (ctx.state !== "running")
               close("Audio stayed paused. Check the microphone and tap Retry.");
-          }, 4e3);
+          }, 8e3);
           ctx.resume().catch(() => {
           });
         }

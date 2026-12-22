@@ -70,7 +70,7 @@ for (let rate of [44100, 48000]) {
       }
     })
   for (const drop of [false, true])
-    test('round trip and safety cutoff ' + [rate, drop], () => {
+    test('round trip and adaptive mute ' + [rate, drop], () => {
       const rand = rng(),
         events = []
       const a = new Session(rate, { role: 'host', mode: 'state', id: 7 }, (e) => events.push(e)),
@@ -93,6 +93,6 @@ for (let rate of [44100, 48000]) {
       assert.equal(events.at(-1).bytes[0], 42)
       assert(Math.abs(events.at(-1).stats.rttMs - (drop ? 345 : 205)) < 4)
       for (let i = 0; i < rate && !a.dead; i++) a.step(rand() * 0.01)
-      assert.match(events.at(-1).reason, /Sound/)
+      assert(a.guard.paused && !a.dead)
     })
 }

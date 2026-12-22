@@ -158,6 +158,7 @@ export class Diagnostics {
         return this.finish('Listening paused after seven minutes. Start the guest again.')
     } else if (this.frame - this.started > this.rate * 240)
       return this.finish('Scan time limit reached.')
+    if (this.guard.paused) return this.guard.mute(this.active)
     if (this.best) {
       if (this.frame >= this.next) {
         if (this.repeats) this.announce()

@@ -1,17 +1,28 @@
 import { audibleFilter } from './filters.js'
-// Relative low-band RMS is a warning signal, not a sound-level meter.
+
+const difference = (power, reference) => 10 * Math.log10((power + 1e-14) / (reference + 1e-14))
+
+// Relative power below the modem band. This cannot measure sound pressure
+// or guarantee inaudibility. Never compensate by increasing output gain.
 export class SoundGuard {
   constructor(rate) {
     this.filter = audibleFilter[rate].map((s) => [...s, 0, 0])
     this.period = rate / 5
+    this.fadeLength = Math.round(rate * 0.004)
     this.sum = this.samples = this.windows = this.baseline = this.high = 0
+    this.paused = false
+    this.rechecks = []
+    this.floor = []
+    this.rise = 0
   }
   get warning() {
-    return (
-      'Sound guard stopped audio. Noise below 19 kHz rose ' +
-      Math.round(this.rise) +
-      ' dB. Stop both devices. If you heard tones, do not retry. Otherwise use lower volume in a quiet room.'
-    )
+    return 'Sound repeatedly rose during transmission. Audio stopped. Check speaker volume and stop both devices if you heard tones.'
+  }
+  mute(codec) {
+    if (!codec) return 0
+    if (this.fade > 0) return codec.output() * (--this.fade / this.fadeLength)
+    codec.pos = codec.end
+    return 0
   }
   unsafe(sample, active) {
     for (const f of this.filter) {
@@ -28,10 +39,41 @@ export class SoundGuard {
       this.baseline += p / 3
       return false
     }
-    if (!active) return false
-    const rise = 10 * Math.log10((p + 1e-14) / (this.baseline + 1e-14))
-    this.rise = rise
-    this.high = rise >= 6 ? this.high + 1 : 0
-    return this.high >= 2
+    this.rise = difference(p, this.baseline)
+    if (this.paused) {
+      // Discard the first 400 ms for output buffering and room echoes.
+      if (this.windows - this.pauseStart <= 2) return false
+      this.floor.push(p)
+      if (this.floor.length < 5) return false
+      const sorted = this.floor.slice().sort((a, b) => a - b)
+      this.floor.shift()
+      // Keep listening if an announcement or other transient is still varying.
+      if (difference(sorted[3], sorted[1]) > 4) return false
+      const ambient = sorted[2]
+      if (difference(ambient, this.baseline) < 3) {
+        this.rechecks = this.rechecks.filter((t) => this.windows - t < 75)
+        this.rechecks.push(this.windows)
+        if (this.rechecks.length >= 3) return true
+      }
+      this.baseline = ambient
+      this.high = 0
+      this.paused = false
+      return false
+    }
+    if (!active) {
+      this.baseline += 0.18 * (p - this.baseline)
+      this.high = 0
+      return false
+    }
+    // Follow gentle changes, but never train on a sudden jump while sending.
+    this.high = this.rise >= 6 ? this.high + 1 : 0
+    if (!this.high) this.baseline += 0.06 * (p - this.baseline)
+    if (this.high >= 2) {
+      this.paused = true
+      this.fade = this.fadeLength
+      this.pauseStart = this.windows
+      this.floor.length = 0
+    }
+    return false
   }
 }

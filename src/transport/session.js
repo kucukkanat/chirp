@@ -1,3 +1,4 @@
+import { Quality } from './quality.js'
 import { highPass } from '../dsp/power.js'
 import { TIMEOUTS } from './bands.js'
 import { Codec } from '../dsp/codec.js'
@@ -22,7 +23,9 @@ export class Session {
     this.frame = 0
     this.last = 0
     this.started = 0
-    this.profile = profile
+    this.profile = this.initialProfile = profile
+    this.quality = new Quality()
+    this.misses = this.good = this.nextAttempt = 0
     this.pending = false
     this.dead = false
     this.loss = 0
@@ -47,6 +50,11 @@ export class Session {
         this.started = this.frame
       }
       if (this.id !== msg.id || msg.seq === this.seq) return
+      if (this.last) {
+        this.quality.gapMs = ((this.frame - this.last) * 1000) / this.rate
+        const skipped = (msg.seq - this.seq + 31) % 32
+        for (let i = 0; i < Math.min(16, skipped); i++) this.quality.record(false)
+      }
       this.band = band
       this.codec = this.codecs[band]
       this.seq = msg.seq
@@ -56,9 +64,15 @@ export class Session {
       if (!this.pending || msg.seq !== this.seq || msg.id !== this.id || msg.m !== this.profile)
         return
       this.pending = false
-      this.streak = 0
+      this.streak = this.misses = 0
+      if (++this.good >= 12 && this.profile > this.initialProfile) {
+        this.profile--
+        this.good = 0
+      }
       rtt = (1000 * (this.frame - this.sent)) / this.rate
     }
+    this.quality.record(true)
+    this.quality.rttMs = rtt
     this.last = this.frame
     this.received++
     this.emit({
@@ -73,15 +87,44 @@ export class Session {
       },
     })
   }
+  missedReply() {
+    this.pending = false
+    this.loss++
+    this.misses++
+    this.good = 0
+    this.quality.record(false)
+    // Slow down probes during outages. Never change identity, reset receipts
+    // or reopen the microphone when changing bands.
+    if (this.misses >= 9) this.nextAttempt = this.frame + Math.round(0.8 * this.rate)
+    if (++this.streak < 3) return
+    this.streak = 0
+    if (this.profile < 2) {
+      this.profile++
+      return
+    }
+    this.band = (this.band + 1) % this.codecs.length
+    this.codec = this.codecs[this.band]
+    this.profile = this.initialProfile
+    this.emit({ kind: 'search', bandHz: this.bands[this.band] })
+  }
   step(sample) {
     if (this.dead) return 0
     this.frame++
+    if (this.frame - this.started >= this.rate * 420) {
+      this.finish(
+        this.guest && !this.last
+          ? 'Listening paused after seven minutes. Tap Retry to wait again.'
+          : 'Seven-minute audio limit reached.',
+      )
+      return 0
+    }
     if (this.guard.unsafe(sample, this.last > 0 || this.pending)) {
       this.finish(this.guard.warning)
       return 0
     }
     if (this.frame === this.rate * 0.6) this.emit({ kind: 'ready' })
     if (this.frame < this.rate * 0.66) return 0
+    if (this.guard.paused) return this.guard.mute(this.codec)
     const x = this.filter(sample)
     if (this.guest) {
       for (let i = 0; i < this.codecs.length; i++) {
@@ -92,45 +135,11 @@ export class Session {
       const msg = this.codec.input(x)
       if (msg) this.receive(msg, this.band)
     }
-    if (this.frame - this.started >= this.rate * 420) {
-      this.finish(
-        this.guest && !this.last
-          ? 'Listening paused after seven minutes. Tap Retry to wait again.'
-          : 'Seven-minute audio limit reached.',
-      )
-      return 0
+    if (!this.guest) {
+      if (this.pending && this.frame - this.sent > this.rate * TIMEOUTS[this.profile])
+        this.missedReply()
+      if (!this.pending && this.frame >= this.nextAttempt) this.transmit()
     }
-    if (this.last && this.frame - this.last > this.rate * 10) {
-      this.finish('Signal lost for 10 s after ' + this.received + ' packets.')
-      return 0
-    }
-    if (!this.guest && !this.dead) {
-      if (this.pending && this.frame - this.sent > this.rate * TIMEOUTS[this.profile]) {
-        this.pending = false
-        this.loss++
-        if (++this.streak >= 3) {
-          if (this.profile === 2) {
-            if (!this.last && this.band + 1 < this.codecs.length) {
-              this.codec = this.codecs[++this.band]
-              this.profile = 0
-              this.streak = 0
-              this.emit({ kind: 'search', bandHz: this.bands[this.band] })
-            } else
-              this.finish(
-                this.last
-                  ? 'Lost replies after ' + this.received + ' packets.'
-                  : 'No replies on ' +
-                      this.bands.length +
-                      ' tested band(s). Start the guest first. Check audio routing or run Diagnostics.',
-              )
-          } else {
-            this.profile++
-            this.streak = 0
-          }
-        }
-      }
-      if (!this.pending && !this.dead) this.transmit()
-    }
-    return this.dead ? 0 : this.codec.output()
+    return this.codec.output()
   }
 }

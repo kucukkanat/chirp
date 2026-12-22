@@ -312,14 +312,26 @@ var Codec = class {
 };
 
 // src/dsp/guard.js
+var difference = (power, reference) => 10 * Math.log10((power + 1e-14) / (reference + 1e-14));
 var SoundGuard = class {
   constructor(rate) {
     this.filter = audibleFilter[rate].map((s) => [...s, 0, 0]);
     this.period = rate / 5;
+    this.fadeLength = Math.round(rate * 4e-3);
     this.sum = this.samples = this.windows = this.baseline = this.high = 0;
+    this.paused = false;
+    this.rechecks = [];
+    this.floor = [];
+    this.rise = 0;
   }
   get warning() {
-    return "Sound guard stopped audio. Noise below 19 kHz rose " + Math.round(this.rise) + " dB. Stop both devices. If you heard tones, do not retry. Otherwise use lower volume in a quiet room.";
+    return "Sound repeatedly rose during transmission. Audio stopped. Check speaker volume and stop both devices if you heard tones.";
+  }
+  mute(codec) {
+    if (!codec) return 0;
+    if (this.fade > 0) return codec.output() * (--this.fade / this.fadeLength);
+    codec.pos = codec.end;
+    return 0;
   }
   unsafe(sample, active) {
     for (const f of this.filter) {
@@ -336,11 +348,39 @@ var SoundGuard = class {
       this.baseline += p / 3;
       return false;
     }
-    if (!active) return false;
-    const rise = 10 * Math.log10((p + 1e-14) / (this.baseline + 1e-14));
-    this.rise = rise;
-    this.high = rise >= 6 ? this.high + 1 : 0;
-    return this.high >= 2;
+    this.rise = difference(p, this.baseline);
+    if (this.paused) {
+      if (this.windows - this.pauseStart <= 2) return false;
+      this.floor.push(p);
+      if (this.floor.length < 5) return false;
+      const sorted = this.floor.slice().sort((a, b) => a - b);
+      this.floor.shift();
+      if (difference(sorted[3], sorted[1]) > 4) return false;
+      const ambient = sorted[2];
+      if (difference(ambient, this.baseline) < 3) {
+        this.rechecks = this.rechecks.filter((t) => this.windows - t < 75);
+        this.rechecks.push(this.windows);
+        if (this.rechecks.length >= 3) return true;
+      }
+      this.baseline = ambient;
+      this.high = 0;
+      this.paused = false;
+      return false;
+    }
+    if (!active) {
+      this.baseline += 0.18 * (p - this.baseline);
+      this.high = 0;
+      return false;
+    }
+    this.high = this.rise >= 6 ? this.high + 1 : 0;
+    if (!this.high) this.baseline += 0.06 * (p - this.baseline);
+    if (this.high >= 2) {
+      this.paused = true;
+      this.fade = this.fadeLength;
+      this.pauseStart = this.windows;
+      this.floor.length = 0;
+    }
+    return false;
   }
 };
 
@@ -489,6 +529,7 @@ var Diagnostics = class {
         return this.finish("Listening paused after seven minutes. Start the guest again.");
     } else if (this.frame - this.started > this.rate * 240)
       return this.finish("Scan time limit reached.");
+    if (this.guard.paused) return this.guard.mute(this.active);
     if (this.best) {
       if (this.frame >= this.next) {
         if (this.repeats) this.announce();
@@ -517,6 +558,42 @@ var Diagnostics = class {
   }
 };
 
+// src/transport/quality.js
+var Quality = class {
+  constructor() {
+    this.history = [];
+    this.rttMs = null;
+    this.gapMs = null;
+  }
+  record(ok) {
+    this.history.push(ok);
+    if (this.history.length > 16) this.history.shift();
+  }
+  snapshot(s) {
+    const ageMs = s.last ? 1e3 * (s.frame - s.last) / s.rate : null;
+    const delivery = this.history.length ? this.history.filter(Boolean).length / this.history.length : null;
+    const late = ageMs !== null && ageMs > [1100, 1500, 2200][s.profile];
+    let state;
+    if (s.guard.paused) state = "adapting";
+    else if (!s.last) state = s.guest ? "listening" : "searching";
+    else if (late || s.misses >= 2) state = "reconnecting";
+    else if (delivery < 0.85 || s.misses) state = "weak";
+    else state = "connected";
+    return {
+      state,
+      ageMs,
+      delivery,
+      history: this.history.slice(),
+      rttMs: this.rttMs,
+      gapMs: this.gapMs,
+      bandHz: s.bands[s.band],
+      profile: s.profile,
+      received: s.received,
+      noiseChangeDb: s.guard.rise
+    };
+  }
+};
+
 // src/transport/session.js
 var Session = class {
   constructor(rate, { role, id, mode, bandHz, profile = 0 }, emit) {
@@ -535,7 +612,9 @@ var Session = class {
     this.frame = 0;
     this.last = 0;
     this.started = 0;
-    this.profile = profile;
+    this.profile = this.initialProfile = profile;
+    this.quality = new Quality();
+    this.misses = this.good = this.nextAttempt = 0;
     this.pending = false;
     this.dead = false;
     this.loss = 0;
@@ -560,6 +639,11 @@ var Session = class {
         this.started = this.frame;
       }
       if (this.id !== msg.id || msg.seq === this.seq) return;
+      if (this.last) {
+        this.quality.gapMs = (this.frame - this.last) * 1e3 / this.rate;
+        const skipped = (msg.seq - this.seq + 31) % 32;
+        for (let i = 0; i < Math.min(16, skipped); i++) this.quality.record(false);
+      }
       this.band = band;
       this.codec = this.codecs[band];
       this.seq = msg.seq;
@@ -569,9 +653,15 @@ var Session = class {
       if (!this.pending || msg.seq !== this.seq || msg.id !== this.id || msg.m !== this.profile)
         return;
       this.pending = false;
-      this.streak = 0;
+      this.streak = this.misses = 0;
+      if (++this.good >= 12 && this.profile > this.initialProfile) {
+        this.profile--;
+        this.good = 0;
+      }
       rtt = 1e3 * (this.frame - this.sent) / this.rate;
     }
+    this.quality.record(true);
+    this.quality.rttMs = rtt;
     this.last = this.frame;
     this.received++;
     this.emit({
@@ -586,15 +676,40 @@ var Session = class {
       }
     });
   }
+  missedReply() {
+    this.pending = false;
+    this.loss++;
+    this.misses++;
+    this.good = 0;
+    this.quality.record(false);
+    if (this.misses >= 9) this.nextAttempt = this.frame + Math.round(0.8 * this.rate);
+    if (++this.streak < 3) return;
+    this.streak = 0;
+    if (this.profile < 2) {
+      this.profile++;
+      return;
+    }
+    this.band = (this.band + 1) % this.codecs.length;
+    this.codec = this.codecs[this.band];
+    this.profile = this.initialProfile;
+    this.emit({ kind: "search", bandHz: this.bands[this.band] });
+  }
   step(sample) {
     if (this.dead) return 0;
     this.frame++;
+    if (this.frame - this.started >= this.rate * 420) {
+      this.finish(
+        this.guest && !this.last ? "Listening paused after seven minutes. Tap Retry to wait again." : "Seven-minute audio limit reached."
+      );
+      return 0;
+    }
     if (this.guard.unsafe(sample, this.last > 0 || this.pending)) {
       this.finish(this.guard.warning);
       return 0;
     }
     if (this.frame === this.rate * 0.6) this.emit({ kind: "ready" });
     if (this.frame < this.rate * 0.66) return 0;
+    if (this.guard.paused) return this.guard.mute(this.codec);
     const x = this.filter(sample);
     if (this.guest) {
       for (let i = 0; i < this.codecs.length; i++) {
@@ -605,40 +720,12 @@ var Session = class {
       const msg = this.codec.input(x);
       if (msg) this.receive(msg, this.band);
     }
-    if (this.frame - this.started >= this.rate * 420) {
-      this.finish(
-        this.guest && !this.last ? "Listening paused after seven minutes. Tap Retry to wait again." : "Seven-minute audio limit reached."
-      );
-      return 0;
+    if (!this.guest) {
+      if (this.pending && this.frame - this.sent > this.rate * TIMEOUTS[this.profile])
+        this.missedReply();
+      if (!this.pending && this.frame >= this.nextAttempt) this.transmit();
     }
-    if (this.last && this.frame - this.last > this.rate * 10) {
-      this.finish("Signal lost for 10 s after " + this.received + " packets.");
-      return 0;
-    }
-    if (!this.guest && !this.dead) {
-      if (this.pending && this.frame - this.sent > this.rate * TIMEOUTS[this.profile]) {
-        this.pending = false;
-        this.loss++;
-        if (++this.streak >= 3) {
-          if (this.profile === 2) {
-            if (!this.last && this.band + 1 < this.codecs.length) {
-              this.codec = this.codecs[++this.band];
-              this.profile = 0;
-              this.streak = 0;
-              this.emit({ kind: "search", bandHz: this.bands[this.band] });
-            } else
-              this.finish(
-                this.last ? "Lost replies after " + this.received + " packets." : "No replies on " + this.bands.length + " tested band(s). Start the guest first. Check audio routing or run Diagnostics."
-              );
-          } else {
-            this.profile++;
-            this.streak = 0;
-          }
-        }
-      }
-      if (!this.pending && !this.dead) this.transmit();
-    }
-    return this.dead ? 0 : this.codec.output();
+    return this.codec.output();
   }
 };
 
@@ -654,6 +741,7 @@ var ChirpProcessor = class extends AudioWorkletProcessor {
     );
     this.warmup = Math.round(sampleRate * 1.4);
     this.nextTick = sampleRate;
+    this.nextReport = sampleRate * 0.6;
     this.port.onmessage = (e) => {
       this.session.local = e.data;
     };
@@ -672,6 +760,14 @@ var ChirpProcessor = class extends AudioWorkletProcessor {
     if (s.guest && !s.dead && !s.last && s.frame >= this.nextTick) {
       this.port.postMessage({ kind: "listening", seconds: this.nextTick / sampleRate });
       this.nextTick += sampleRate;
+    }
+    if (!s.dead && s.frame >= this.nextReport) {
+      if (s.quality) this.port.postMessage({ kind: "quality", value: s.quality.snapshot(s) });
+      if (this.paused !== s.guard.paused) {
+        this.paused = s.guard.paused;
+        this.port.postMessage({ kind: "guard", paused: this.paused });
+      }
+      this.nextReport += sampleRate / 4;
     }
     return !this.session.dead;
   }

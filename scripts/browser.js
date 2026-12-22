@@ -1,3 +1,4 @@
+import { testRecovery } from './recovery.js'
 import { chromium } from 'playwright'
 import { createServer } from 'node:http'
 import { existsSync } from 'node:fs'
@@ -45,6 +46,7 @@ const browser = await chromium.launch({
 })
 try {
   const errors = []
+  await testRecovery(browser, url, shots)
   const ctx = await browser.newContext({
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 1,

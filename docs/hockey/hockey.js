@@ -1,3 +1,5 @@
+import { meter } from '../link-meter.js'
+const signal = meter()
 import { prepareHost } from '../host.js'
 import { tuning, range } from '../settings.js'
 import { createChirp } from '../lib/chirp.js'
@@ -11,6 +13,8 @@ const { W, H, R, M, dt, target, clamp, Match, move, integrate, unpack, byte } = 
 const canvas = $('rink'),
   g = canvas.getContext('2d'),
   colors = ['#ff820d', '#ff80e3']
+let linkState = '',
+  remotePause = false
 let game = new Match(),
   side = 0,
   cpu = false,
@@ -191,11 +195,15 @@ function publish() {
     : stage === 'play' || finishing
       ? Rink.packet(game.s)
       : [0, 128, 220, 128, 128, 128, 128, 0, 0, 44]
+  if (!side && stage === 'play' && paused()) state[0] |= 16
   link.setState(Uint8Array.from(state))
 }
 function release() {
   ticket++
   clearTimeout(ending)
+  signal.stop()
+  linkState = ''
+  remotePause = false
   link?.close()
   link = null
   wake?.release().catch(() => {})
@@ -267,7 +275,11 @@ function startPlay() {
   set('status', cpu ? 'Practice · Orange' : side ? 'You · Pink' : 'You · Orange')
   if (cpu) set('net', 'No audio')
 }
+function paused() {
+  return ['adapting', 'reconnecting', 'interrupted'].includes(linkState)
+}
 function guestUpdate(arr, age) {
+  remotePause = !!(arr[0] & 16)
   const s = game.s,
     d = unpack(arr)
   if (!(arr[0] & 2)) return
@@ -376,7 +388,19 @@ async function begin(mode) {
     return
   }
   try {
+    signal.start(side ? 'guest' : 'host')
     link = createChirp({
+      onQuality(q) {
+        if (n !== ticket) return
+        const was = paused()
+        linkState = q.state
+        signal.draw(q)
+        if (stage === 'wait' && was && !paused()) say(side ? 'Ready · listening' : 'Finding pink…')
+        if (paused()) set('net', q.state === 'adapting' ? 'Muted' : 'Searching')
+        if (stage === 'wait' && paused())
+          say(q.state === 'adapting' ? 'Measuring noise · Audio muted' : 'Restoring link…')
+        if (!side && stage === 'play' && was !== paused()) publish()
+      },
       ...tuning,
       mode: 'state',
       role: side ? 'guest' : 'host',
@@ -417,11 +441,10 @@ function tick(t) {
   last = now
   if (stage === 'play') {
     let s = game.s
-    const stale = !cpu && now - lastRx > Math.max(0.72, rtt * 0.004)
+    const stale = !cpu && (paused() || remotePause || now - lastRx > Math.max(1.1, rtt * 0.004))
     if (stale) {
-      say('Signal lost · Clock paused')
-      if (now - lastRx > 9)
-        closeGame('The connection timed out. Start a new match on both devices.', false, true)
+      say(linkState === 'adapting' ? 'Audio muted · Clock paused' : 'Reconnecting · Clock paused')
+      acc = 0
     } else {
       acc += elapsed
       while (acc >= dt) {

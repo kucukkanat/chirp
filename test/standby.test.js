@@ -23,8 +23,13 @@ for (const Engine of [Session, Diagnostics]) {
     assert.equal(guest.dead, false)
     guest.frame += rate * 36
     guest.step(0)
-    assert.equal(guest.dead, true)
-    assert.match(events.at(-1).reason, /Signal lost|Listening ended/)
+    if (Engine === Session) {
+      assert(!guest.dead)
+      assert.equal(guest.quality.snapshot(guest).state, 'reconnecting')
+    } else {
+      assert(guest.dead)
+      assert.match(events.at(-1).reason, /Listening ended/)
+    }
   })
   test(Engine.name + ' caps unattended guest listening', () => {
     const guest = new Engine(44100, { role: 'guest', mode: 'messages' }, () => {})
@@ -58,10 +63,14 @@ test('worklet discards muted input and mic startup before calibration, then guar
   assert.equal(feed(0.75, 0), false)
   assert.equal(feed(0.8, 0.00001), false)
   assert.equal(feed(1.21, 0.001), false)
-  assert.equal(events.at(-1).kind, 'ready')
+  assert.equal(events.filter((e) => e.kind === 'ready').length, 1)
   assert.equal(feed(0.6, 0.001), true)
   assert(!host.session.dead)
   feed(0.6, 0.01)
-  assert(host.session.dead)
-  assert.match(events.at(-1).reason, /Sound guard/)
+  assert(!host.session.dead)
+  assert(host.session.guard.paused)
+  assert.equal(feed(0.6, 0.01), false)
+  feed(1.2, 0.01)
+  assert(!host.session.guard.paused)
+  assert(events.some((e) => e.kind === 'quality' && e.value.state === 'adapting'))
 })

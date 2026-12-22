@@ -11,6 +11,7 @@ class ChirpProcessor extends AudioWorkletProcessor {
     // 600 ms noise floor. Never use a muted start as the reference.
     this.warmup = Math.round(sampleRate * 1.4)
     this.nextTick = sampleRate
+    this.nextReport = sampleRate * 0.6
     this.port.onmessage = (e) => {
       this.session.local = e.data
     }
@@ -31,6 +32,14 @@ class ChirpProcessor extends AudioWorkletProcessor {
     if (s.guest && !s.dead && !s.last && s.frame >= this.nextTick) {
       this.port.postMessage({ kind: 'listening', seconds: this.nextTick / sampleRate })
       this.nextTick += sampleRate
+    }
+    if (!s.dead && s.frame >= this.nextReport) {
+      if (s.quality) this.port.postMessage({ kind: 'quality', value: s.quality.snapshot(s) })
+      if (this.paused !== s.guard.paused) {
+        this.paused = s.guard.paused
+        this.port.postMessage({ kind: 'guard', paused: this.paused })
+      }
+      this.nextReport += sampleRate / 4
     }
     return !this.session.dead
   }
