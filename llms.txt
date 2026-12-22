@@ -4,10 +4,10 @@
 
 ## Integration references
 
-- [Public types](https://kucukkanat.github.io/chirp/lib/chirp.d.ts)
-- [Working HTML example and API](https://kucukkanat.github.io/chirp/guide.html#messages)
-- [Application module](https://kucukkanat.github.io/chirp/lib/chirp.js)
-- [Required audio worklet](https://kucukkanat.github.io/chirp/lib/worklet.js)
+- [Public types](https://kucukkanat.com/chirp/lib/chirp.d.ts)
+- [Working HTML example and API](https://kucukkanat.com/chirp/guide.html#messages)
+- [Application module](https://kucukkanat.com/chirp/lib/chirp.js)
+- [Required audio worklet](https://kucukkanat.com/chirp/lib/worklet.js)
 - [Messages demo source](https://github.com/kucukkanat/chirp/blob/main/docs/messages/messages.js)
 - [State demo source](https://github.com/kucukkanat/chirp/blob/main/docs/hockey/hockey.js)
 - [Test suite](https://github.com/kucukkanat/chirp/tree/main/test)

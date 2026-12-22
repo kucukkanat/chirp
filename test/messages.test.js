@@ -24,23 +24,26 @@ for (const text of [
   '🐣'.repeat(40),
   '\u0000<>',
 ]) {
-  test('reassemble ' + text.slice(0, 8) + ' with duplicates and missing receipts', async () => {
-    const { left, right, b, toA, toB } = pair()
-    const sent = left.send(text)
-    while (toB.length) {
-      let fragment = toB.shift()
-      right.receive(fragment)
-      right.receive(fragment)
-      if (fragment[2] === 0) continue
-      assert.equal(toA.length, 1)
-      // Worklet repeats the same ack until a new fragment arrives.
-      const ack = toA.shift()
-      left.receive(ack)
-      left.receive(ack)
-    }
-    await sent
-    assert.deepEqual(b, [text])
-  })
+  test(
+    'reassemble ' + JSON.stringify(text.slice(0, 8)) + ' with duplicates and missing receipts',
+    async () => {
+      const { left, right, b, toA, toB } = pair()
+      const sent = left.send(text)
+      while (toB.length) {
+        let fragment = toB.shift()
+        right.receive(fragment)
+        right.receive(fragment)
+        if (fragment[2] === 0) continue
+        assert.equal(toA.length, 1)
+        // Worklet repeats the same ack until a new fragment arrives.
+        const ack = toA.shift()
+        left.receive(ack)
+        left.receive(ack)
+      }
+      await sent
+      assert.deepEqual(b, [text])
+    },
+  )
 }
 test('concurrent bidirectional messages and ID rollover', async () => {
   const { left, right, a, b, toA, toB } = pair()

@@ -28,7 +28,6 @@ let px = 1,
   far = target(180, 515, 0),
   pointer = null
 let lastRx = 0,
-  firstRx = 0,
   linked = 0,
   rtt = 210,
   guestHold = false,
@@ -40,8 +39,7 @@ let finalReceived = false,
   finishing = false,
   lastGoal = -1,
   noticeUntil = 0,
-  notice = '',
-  packetMode = 0
+  notice = ''
 const time = () => performance.now() / 1000
 function size() {
   const { width: w, height: h } = canvas.getBoundingClientRect()
@@ -294,27 +292,23 @@ function guestUpdate(arr, age) {
     q.vy = v.vy
   }
 }
-function message(e) {
-  const p = e.data
-  if (!p.remote) return
+function receiveState(remote, { profile, rttMs }) {
   const now = time(),
     gap = lastRx ? now - lastRx : 0.12
   lastRx = now
   linked++
-  packetMode = p.m
-  if (!firstRx) firstRx = now
   if (side) {
     set('net', Math.round(1 / Math.max(0.05, gap)) + ' Hz')
-    guestUpdate(p.remote, [0.115, 0.19, 0.33][p.m])
+    guestUpdate(remote, [0.115, 0.19, 0.33][profile])
   } else {
-    rtt = linked === 1 ? p.ms : rtt * 0.76 + p.ms * 0.24
+    rtt = linked === 1 ? rttMs : rtt * 0.76 + rttMs * 0.24
     set('net', Math.round(rtt) + ' ms RTT')
     if (finishing) {
-      if (p.remote[0] === 1) closeGame('Both phones confirmed the final score.', true)
+      if (remote[0] === 1) closeGame('Both phones confirmed the final score.', true)
       return
     }
     if (stage === 'wait' && linked >= 3) startPlay()
-    const b = target((p.remote[1] * W) / 255, (p.remote[2] * H) / 255, 1)
+    const b = target((remote[1] * W) / 255, (remote[2] * H) / 255, 1)
     game.input(b, rtt / 2000 + 0.012, gap)
   }
   publish()
@@ -326,8 +320,7 @@ async function begin(mode) {
   side = mode === 'join' ? 1 : 0
   cpu = mode === 'cpu'
   stage = 'wait'
-  linked = lastRx = firstRx = 0
-  packetMode = 0
+  linked = lastRx = 0
   cpuNext = 0
   trail = []
   guestHold = false
@@ -363,8 +356,7 @@ async function begin(mode) {
         if (status === 'ready') say(side ? 'Ready · Start orange now' : 'Finding pink…')
       },
       onState(remote, stats) {
-        if (n === ticket && remote.length === (side ? 10 : 4))
-          message({ data: { kind: 'stats', m: stats.profile, remote, ms: stats.rttMs } })
+        if (n === ticket && remote.length === (side ? 10 : 4)) receiveState(remote, stats)
       },
     })
     await link.start()

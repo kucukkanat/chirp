@@ -4,7 +4,7 @@
  "description": "Exchange short messages and live state over sound in two browsers.",
  "type": "module",
  "repository": "github:kucukkanat/chirp",
- "homepage": "https://kucukkanat.github.io/chirp/",
+ "homepage": "https://kucukkanat.com/chirp/",
  "files": [
   "src",
   "docs/lib"

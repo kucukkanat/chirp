@@ -1,12 +1,12 @@
-[![Chirp • Offline data over sound](art/hero.png)](https://kucukkanat.github.io/chirp/)
+[![Chirp • Offline data over sound](art/hero.png)](https://kucukkanat.com/chirp/)
 
-[Documentation](https://kucukkanat.github.io/chirp/guide.html) · [API](https://kucukkanat.github.io/chirp/guide.html#api) · [Agent guide](https://kucukkanat.github.io/chirp/llms.txt)
+[Documentation](https://kucukkanat.com/chirp/guide.html) · [API](https://kucukkanat.com/chirp/guide.html#api) · [Agent guide](https://kucukkanat.com/chirp/llms.txt)
 
 Chirp is an experimental JavaScript library for exchanging short messages or live game state between two nearby browsers over sound. It uses Web Audio, has no runtime dependencies and includes TypeScript declarations.
 
 ## Try it on two phones
 
-| [Air hockey](https://kucukkanat.github.io/chirp/hockey/) | [Messages](https://kucukkanat.github.io/chirp/messages/) |
+| [Air hockey](https://kucukkanat.com/chirp/hockey/) | [Messages](https://kucukkanat.com/chirp/messages/) |
 | --- | --- |
 | <img src="docs/assets/hockey.png" width="270" alt="Five-minute match in CPU practice mode"> | <img src="docs/assets/messages.png" width="270" alt="Messages in local echo mode"> |
 | Practice against the CPU or play a five-minute match. | Preview local echo or send acknowledged text. |
@@ -19,7 +19,7 @@ Start the guest (pink) first, then the host (orange). Grant microphone access. U
 
 ## Send your first message
 
-Copy [chirp.js](https://kucukkanat.github.io/chirp/lib/chirp.js) and [worklet.js](https://kucukkanat.github.io/chirp/lib/worklet.js) into the same local `lib/` directory. Serve this page over HTTPS or localhost. Open it on two devices, adding `#host` on just one.
+Copy [chirp.js](https://kucukkanat.com/chirp/lib/chirp.js) and [worklet.js](https://kucukkanat.com/chirp/lib/worklet.js) into the same local `lib/` directory. Serve this page over HTTPS or localhost. Open it on two devices, adding `#host` on just one.
 
 ```html
 <button id="start">Connect</button>
