@@ -2,6 +2,7 @@ import { BANDS } from './transport/bands.js'
 import { Messages } from './transport/messages.js'
 import { CAPACITY } from './transport/frame.js'
 export { MAX_TEXT_BYTES } from './transport/messages.js'
+export { PRESETS } from './transport/bands.js'
 export { CAPACITY } from './transport/frame.js'
 
 export function isSupported() {
@@ -19,6 +20,7 @@ export function createChirp(options = {}) {
   const {
     role,
     bandHz = 20400,
+    replyBandHz,
     profile = 0,
     onDiagnostic,
     mode = 'messages',
@@ -35,7 +37,11 @@ export function createChirp(options = {}) {
   if (!['host', 'guest'].includes(role)) throw new TypeError('Set role to host or guest.')
   if (!['messages', 'state', 'diagnostics'].includes(mode))
     throw new TypeError('Unknown link mode.')
-  if (!BANDS.includes(bandHz) || ![0, 1, 2].includes(profile))
+  if (
+    (replyBandHz !== undefined && (!BANDS.includes(replyBandHz) || options.bandHz === undefined)) ||
+    !BANDS.includes(bandHz) ||
+    ![0, 1, 2].includes(profile)
+  )
     throw new RangeError('Unsupported band or profile.')
   let status = 'idle',
     ctx,
@@ -100,7 +106,7 @@ export function createChirp(options = {}) {
       return
     }
     if (data.kind === 'search') {
-      onSearch?.(data.bandHz)
+      onSearch?.(data.bandHz, data.replyBandHz)
       return
     }
     if (mode === 'diagnostics') {
@@ -177,7 +183,7 @@ export function createChirp(options = {}) {
       source = ctx.createMediaStreamSource(stream)
       node = new AudioWorkletNode(ctx, 'chirp-v1', {
         outputChannelCount: [1],
-        processorOptions: { role, id, mode, bandHz: options.bandHz, profile },
+        processorOptions: { role, id, mode, bandHz: options.bandHz, replyBandHz, profile },
       })
       node.port.onmessage = receive
       node.onprocessorerror = () => close('Audio processing failed.')

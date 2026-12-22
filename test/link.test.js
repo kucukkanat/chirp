@@ -81,7 +81,7 @@ test('a blocked first band switches automatically on both devices', () => {
     y[j] = b.step(noise() + (a.band === 0 ? 0 : left * 0.065))
   }
   assert.equal(a.received, 3)
-  assert.equal(a.loss, 9)
+  assert.equal(a.loss, 2)
   assert.equal(events.at(-1).stats.bandHz, 20300)
   assert.equal(b.band, 1)
   assert(events.some((e) => e.kind === 'search'))
@@ -175,4 +175,40 @@ test('sound hold keeps the pending message and requires explicit quieter resume'
   assert.deepEqual(b.inbox, ['how does this work'])
   assert.equal(a.messages.out, null)
   await pending
+})
+test('chat avoids distinct interfering tones at the two receivers', async () => {
+  const rate = 48000,
+    host = endpoint(rate, 'host'),
+    guest = endpoint(rate, 'guest')
+  const x = new Float32Array(864),
+    y = x.slice()
+  let seed = 71,
+    receipt
+  const noise = () =>
+    ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32 - 0.5) * 0.0008
+  for (let i = 0; i < rate * 12; i++) {
+    const j = i % x.length,
+      h = x[j],
+      g = y[j],
+      t = (i * 2 * Math.PI) / rate
+    // Mix narrowband interference into PCM, regardless of which route is active.
+    x[j] = host.session.step(noise() + h * 0.2 + g * 0.06 + 0.0025 * Math.sin(20400 * t))
+    y[j] = guest.session.step(noise() + g * 0.2 + h * 0.06 + 0.0025 * Math.sin(21500 * t))
+    if (i % 128 === 0) {
+      host.tick()
+      guest.tick()
+      if (!receipt && !guest.session.verifying)
+        receipt = Promise.all([
+          host.messages.send('how does this work'),
+          guest.messages.send('Mac to phone'),
+        ])
+    }
+  }
+  const q = host.session.quality.snapshot(host.session)
+  assert.equal(q.bandHz, 20300)
+  assert.equal(q.replyBandHz, 20600)
+  assert(!q.scanning)
+  assert.deepEqual(host.inbox, ['Mac to phone'])
+  assert.deepEqual(guest.inbox, ['how does this work'])
+  await receipt
 })

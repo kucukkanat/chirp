@@ -32,6 +32,8 @@ export class Quality {
       rttMs: this.rttMs,
       gapMs: this.gapMs,
       bandHz: s.bands[s.band],
+      replyBandHz: s.bands[s.replyBand],
+      scanning: !!s.routes && !s.routes.locked,
       profile: s.profile,
       received: s.received,
       noiseChangeDb: s.guard.rise,

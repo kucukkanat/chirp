@@ -1,5 +1,5 @@
 import { prepareHost } from '../host.js'
-import { createChirp } from '../lib/chirp.js'
+import { createChirp, PRESETS } from '../lib/chirp.js'
 import { offline } from '../offline.js'
 import { preset, range } from '../settings.js'
 
@@ -9,14 +9,15 @@ const show = (id, text) => {
 }
 const ms = [84, 154, 294]
 const db = (n) => (Number.isFinite(n) ? n.toFixed(1) + ' dB' : '—')
-const tracks = Array.from({ length: 9 }, () =>
+const tracks = Array.from({ length: PRESETS.length }, () =>
   document.querySelector('.tracks').appendChild(document.createElement('i')),
 )
 const table = document.querySelector('tbody')
 let link, selected, latest, complete
 offline($('offline'))
 function display(r) {
-  show('band', r ? range(r.bandHz) : 'Waiting for signal')
+  show('band', r ? 'Host ' + range(r.bandHz) : 'Waiting for signal')
+  show('reply', r ? 'Guest ' + range(r.replyBandHz) : '')
   show('phase', r ? 'P' + preset(r) + ' · ' + ms[r.profile] + ' ms' : 'IDLE')
   show('speed', r?.attempts ? r.kbps.toFixed(3) + ' kbps' : '—')
   show('rtt', r?.rttMs ? Math.round(r.rttMs) + ' ms' : '—')
@@ -43,7 +44,7 @@ function updateRow(r) {
   row.result = r
   const cells = row.cells
   cells[0].firstChild.textContent =
-    (r.qualified ? '✓ ' : '') + 'P' + id + ' ' + range(r.bandHz).split(' ')[0]
+    (r.qualified ? '✓ ' : '') + 'P' + id + ' ' + r.bandHz / 1000 + ' / ' + r.replyBandHz / 1000
   cells[1].textContent = r.kbps.toFixed(3)
   cells[2].textContent = r.rttMs ? Math.round(r.rttMs) : '—'
   cells[3].textContent = Math.round(r.loss * 100) + '%'
@@ -57,11 +58,16 @@ function finish(best) {
   $('live').hidden = true
   $('result').hidden = false
   $('confirm').hidden = !best
-  show('choice', best ? 'P' + preset(best) + ' · ' + range(best.bandHz) : 'No reliable link')
+  show(
+    'choice',
+    best
+      ? 'P' + preset(best) + ' · ' + best.bandHz / 1000 + ' / ' + best.replyBandHz / 1000 + ' kHz'
+      : 'No reliable link',
+  )
   show(
     'summary',
     best
-      ? 'Fastest qualifying preset. Confirm you both heard nothing before using it.'
+      ? 'Highest delivery, then fastest rate. Keep your roles. Confirm you both heard nothing before using it.'
       : 'Stop the guest. Move closer, check both microphones and retry in a quiet room. Some phones filter these bands.',
   )
   if (!best) return
@@ -76,7 +82,7 @@ function report(event) {
       updateRow(latest)
       show(
         'status',
-        'Testing preset ' + preset(latest) + ' of 9 · probe ' + latest.attempts + ' of 20',
+        'Testing preset ' + preset(latest) + ' of 27 · probe ' + latest.attempts + ' of 20',
       )
       break
     case 'peer':
@@ -154,6 +160,6 @@ $('confirm').onclick = () => {
   $('links').hidden = false
   show(
     'summary',
-    'Open the same demo on both phones with matching preset numbers. Start the guest first.',
+    'Open the same demo on both phones with matching preset numbers. Keep the same roles and start the guest first.',
   )
 }

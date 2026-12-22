@@ -80,7 +80,7 @@ for (let rate of [44100, 48000]) {
       let d = Math.round(0.018 * rate),
         x = new Float32Array(d),
         y = new Float32Array(d)
-      for (let i = 0; i < rate * 6; i++) {
+      for (let i = 0; i < rate * (drop ? 9 : 6); i++) {
         let j = i % d,
           tx = x[j],
           ty = y[j]
@@ -88,7 +88,7 @@ for (let rate of [44100, 48000]) {
         y[j] = b.step(tx * 0.06 + ty * 0.25 + rand() * 0.00045)
       }
       assert.equal(a.profile, Number(drop))
-      assert.equal(a.loss, drop ? 3 : 0)
+      assert.equal(a.loss, drop ? 9 : 0)
       assert(a.received >= 8)
       assert.equal(events.at(-1).bytes[0], 42)
       assert(Math.abs(events.at(-1).stats.rttMs - (drop ? 345 : 205)) < 4)

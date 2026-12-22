@@ -18,7 +18,7 @@
     </header>
     <main>
       <h1>Diagnostics</h1>
-      <p>Find the fastest link between two phones.</p>
+      <p>Find the most reliable link between two phones.</p>
       <section class="panel">
         <div id="setup">
           <p>
@@ -27,7 +27,7 @@
           </p>
           <p>
             <b>2.</b> Start the guest. When it says ready, start the host. Keep both screens on for
-            up to 3 minutes.
+            up to 6½ minutes.
           </p>
           <strong>Stop both phones if anyone hears a tone.</strong>
           <div class="buttons">
@@ -47,6 +47,7 @@
       </section>
       <section class="meter">
         <div class="row"><b id="band">Waiting for signal</b><small id="phase">IDLE</small></div>
+        <b id="reply"></b>
         <div class="tracks" aria-hidden="true"></div>
         <div class="metrics">
           <div>Payload rate<b id="speed">—</b></div>
@@ -59,11 +60,14 @@
       </section>
       <section class="panel" id="history" hidden>
         <h2>Band comparison</h2>
-        <p>Tap a row to inspect it. A check means at least 19 of 20 replies arrived.</p>
+        <p>
+          Each row shows the starting frequencies for host / guest in kHz. Tap to inspect. A check
+          means at least 19 of 20 replies arrived.
+        </p>
         <table>
           <thead>
             <tr>
-              <th>Band · kHz</th>
+              <th>Host / Guest</th>
               <th>kbps</th>
               <th>RTT · ms</th>
               <th>Loss</th>
@@ -76,9 +80,9 @@
       <details>
         <summary>How to read the scan</summary>
         <p>
-          The host tests three overlapping 12-tone bands at 84, 154 and 294 ms per frame. Each
-          preset gets up to 20 probes. Two misses rule it out early. The fastest qualifying preset
-          wins. Repeat in your actual environment.
+          The host tests nine pairs of overlapping 12-tone bands at 84, 154 and 294 ms per frame.
+          Each preset gets up to 20 probes. Two misses rule it out early. Among qualifying presets,
+          more replies win. The fastest rate breaks ties. Repeat in your actual environment.
         </p>
         <p>
           Rate counts 80 acknowledged payload bits per exchange divided by elapsed time, including

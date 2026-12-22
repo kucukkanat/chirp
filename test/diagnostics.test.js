@@ -12,7 +12,7 @@ for (const rate of [44100, 48000])
     const b = new Diagnostics(rate, { role: 'guest' }, (e) => peer.push(e))
     const x = new Float32Array(Math.round(rate * 0.018)),
       y = x.slice()
-    for (let i = 0; i < rate * 150 && !a.dead; i++) {
+    for (let i = 0; i < rate * 310 && !a.dead; i++) {
       const j = i % x.length,
         left = x[j],
         right = y[j]
@@ -24,8 +24,13 @@ for (const rate of [44100, 48000])
     assert(Math.abs(best.rttMs - 205) < 3)
     assert(Math.abs(best.kbps - 0.39) < 0.01)
     assert(best.hostDb > 40 && best.guestDb > 40)
-    assert.deepEqual(peer.at(-2), { kind: 'setting', bandHz: best.bandHz, profile: best.profile })
-    assert.equal(a.rows.length, 9)
+    assert.deepEqual(peer.at(-2), {
+      kind: 'setting',
+      bandHz: best.bandHz,
+      replyBandHz: best.replyBandHz,
+      profile: best.profile,
+    })
+    assert.equal(a.rows.length, 27)
     assert(a.rows.every((r) => r.qualified))
   })
 import { snrDb } from '../src/dsp/power.js'
@@ -57,8 +62,8 @@ test('rate includes lost time and ranking excludes faster unreliable profiles', 
 test('no peer ends every preset after two timeouts without inventing a winner', () => {
   const events = []
   const host = new Diagnostics(44100, { role: 'host', id: 1 }, (e) => events.push(e))
-  for (let i = 0; i < 44100 * 20 && !host.dead; i++) host.step(0)
-  assert.equal(host.rows.length, 9)
+  for (let i = 0; i < 44100 * 45 && !host.dead; i++) host.step(0)
+  assert.equal(host.rows.length, 27)
   assert(
     host.rows.every(
       (r) =>
@@ -68,6 +73,11 @@ test('no peer ends every preset after two timeouts without inventing a winner', 
   assert.deepEqual(events.at(-2), { kind: 'complete', best: null })
 })
 test('rejects out-of-band and unsupported profile options', () => {
-  for (const bad of [{ bandHz: 18000 }, { profile: 3 }])
+  for (const bad of [
+    { bandHz: 18000 },
+    { profile: 3 },
+    { replyBandHz: 20400 },
+    { bandHz: 20300, replyBandHz: 18500 },
+  ])
     assert.throws(() => createChirp({ role: 'host', ...bad }), RangeError)
 })

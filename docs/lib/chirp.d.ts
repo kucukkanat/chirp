@@ -2,6 +2,7 @@ export type Role = 'host' | 'guest'
 export type Status = 'idle' | 'starting' | 'ready' | 'connected' | 'closed'
 export type Stats = {
   bandHz: BandHz
+  replyBandHz: BandHz
   profile: 0 | 1 | 2
   rttMs: number | null
   received: number
@@ -24,6 +25,7 @@ export type LinkQuality = Setting & {
   received: number
   rttMs: number | null
   gapMs: number | null
+  scanning: boolean
   noiseChangeDb: number
 }
 export interface Options {
@@ -32,6 +34,7 @@ export interface Options {
   role: Role
   mode?: 'messages' | 'state' | 'diagnostics'
   bandHz?: BandHz
+  replyBandHz?: BandHz
   profile?: Stats['profile']
   onDiagnostic?: (event: DiagnosticEvent) => void
   workletUrl?: string | URL
@@ -40,7 +43,7 @@ export interface Options {
   onState?: (bytes: Uint8Array, stats: Stats) => void
   onStats?: (stats: Stats) => void
   onListening?: (seconds: number) => void
-  onSearch?: (bandHz: BandHz) => void
+  onSearch?: (bandHz: BandHz, replyBandHz: BandHz) => void
 }
 export interface Link {
   readonly status: Status
@@ -55,7 +58,8 @@ export declare function isSupported(): boolean
 export declare const MAX_TEXT_BYTES: 160
 export declare const CAPACITY: 10
 export type BandHz = 20300 | 20400 | 20600
-export type Setting = { bandHz: BandHz; profile: Stats['profile'] }
+export declare const PRESETS: readonly Readonly<Setting>[]
+export type Setting = { bandHz: BandHz; replyBandHz: BandHz; profile: Stats['profile'] }
 export type ScanResult = Setting & {
   attempts: number
   replies: number

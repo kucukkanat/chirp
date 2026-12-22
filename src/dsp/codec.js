@@ -90,8 +90,8 @@ export class Codec {
     }
     for (let i = 0; i < n; i++) this.out[offset + i] *= this.window[i]
   }
-  send(id, seq, input, m) {
-    const bytes = pack(this.side, m, id, seq, this.mode, input)
+  send(id, seq, input, m, replyHz) {
+    const bytes = pack(this.side, m, id, seq, this.mode, input, replyHz)
     const phases = new Uint8Array(12),
       per = 1 << m
     this.symbol(0, this.side, m, 0)

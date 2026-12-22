@@ -3,7 +3,9 @@ let status: Status = 'idle'
 const link = createChirp({
   role: 'host',
   onStatus: (s) => (status = s),
-  onStats: (stats: Stats) => console.log(stats.rttMs),
+  bandHz: 20300,
+  replyBandHz: 20600,
+  onStats: (stats: Stats) => console.log(stats.rttMs, stats.replyBandHz),
 })
 link.send('hello').catch(console.error)
 // @ts-expect-error Invalid peer role

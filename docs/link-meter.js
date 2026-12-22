@@ -40,7 +40,8 @@ export function meter(resume, stop) {
  <div class="lm-detail">
  <div><span>Recent delivery</span><b></b></div>
  <div><span>Last packet</span><b></b></div>
- <div><span>Carrier band</span><b></b></div>
+ <div><span>Host → Guest</span><b></b></div>
+ <div><span>Guest → Host</span><b></b></div>
  <div><span>Noise change</span><b></b></div>
  <p></p></div>`
   const name = el.querySelector('.lm-name'),
@@ -58,7 +59,8 @@ export function meter(resume, stop) {
     if (state === 'held' && !dialog.open) dialog.showModal()
     if (state !== 'held' && dialog.open) dialog.close()
     el.dataset.state = state
-    if (name.textContent !== labels[state]) name.textContent = labels[state]
+    const label = q.scanning && state === 'connected' ? 'Tuning bands' : labels[state]
+    if (name.textContent !== label) name.textContent = label
     stat.textContent =
       state === 'held' || state === 'adapting'
         ? 'Muted'
@@ -84,7 +86,8 @@ export function meter(resume, stop) {
       : 'Waiting'
     detail[1].textContent = age
     detail[2].textContent = bandHz ? range(bandHz) : '—'
-    detail[3].textContent = Number.isFinite(noiseChangeDb)
+    detail[3].textContent = q.replyBandHz ? range(q.replyBandHz) : '—'
+    detail[4].textContent = Number.isFinite(noiseChangeDb)
       ? (noiseChangeDb > 0 ? '+' : '') + Math.round(noiseChangeDb) + ' dB'
       : '—'
     hint.textContent =

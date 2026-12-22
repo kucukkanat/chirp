@@ -69,6 +69,20 @@ var audibleFilter = {
   ]
 };
 
+// src/transport/bands.js
+var BANDS = Object.freeze([20600, 20400, 20300]);
+var TIMEOUTS = Object.freeze([0.46, 0.65, 1.05]);
+var PRESETS = Object.freeze(
+  Array.from(
+    { length: 27 },
+    (_, i) => Object.freeze({
+      bandHz: BANDS[i % 3],
+      replyBandHz: BANDS[(i + Math.floor(i / 9)) % 3],
+      profile: Math.floor(i / 3) % 3
+    })
+  )
+);
+
 // src/transport/frame.js
 function checksum(bytes) {
   let c = 65535;
@@ -80,13 +94,17 @@ function checksum(bytes) {
 }
 var CAPACITY = 10;
 var FRAME_SIZE = 15;
-function pack(side, profile, id, seq, mode, payload2) {
+var tags = { state: [10, 1, 2, 3], messages: [11, 4, 5, 6], diagnostics: [12] };
+function pack(side, profile, id, seq, mode, payload2, replyHz) {
   if (!(payload2 instanceof Uint8Array) || payload2.length > CAPACITY)
     throw new RangeError("Expected at most 10 bytes");
   const frame = new Uint8Array(FRAME_SIZE);
   frame[0] = side << 7 | profile << 5 | seq;
   frame[1] = id;
-  frame[2] = tagFor(mode) | payload2.length;
+  const code = replyHz === void 0 ? 0 : BANDS.indexOf(replyHz) + 1;
+  if (replyHz !== void 0 && (!code || side || mode === "diagnostics"))
+    throw new RangeError("Invalid reply band");
+  frame[2] = tags[mode][code] << 4 | payload2.length;
   frame.set(payload2, 3);
   const c = checksum(frame.subarray(0, 13));
   frame[13] = c >> 8;
@@ -94,13 +112,18 @@ function pack(side, profile, id, seq, mode, payload2) {
   return frame;
 }
 function unpack(bytes, side, profile, mode) {
-  const [header, id, tag] = bytes, len = tag & 15;
-  if (bytes.length !== FRAME_SIZE || !id || header >> 7 === side || (header >> 5 & 3) !== profile || len > CAPACITY || (tag & 240) !== tagFor(mode))
+  const [header, id, tag] = bytes, len = tag & 15, code = tags[mode].indexOf(tag >> 4);
+  if (bytes.length !== FRAME_SIZE || !id || header >> 7 === side || (header >> 5 & 3) !== profile || len > CAPACITY || code < 0 || code > 0 && side !== 1)
     return null;
   if (checksum(bytes.subarray(0, 13)) !== (bytes[13] << 8 | bytes[14])) return null;
-  return { id, seq: header & 31, input: bytes.slice(3, 3 + len), m: profile };
+  return {
+    ...code ? { replyHz: BANDS[code - 1] } : {},
+    id,
+    seq: header & 31,
+    input: bytes.slice(3, 3 + len),
+    m: profile
+  };
 }
-var tagFor = (mode) => mode === "diagnostics" ? 192 : mode === "messages" ? 176 : 160;
 
 // src/dsp/codec.js
 var tau = 2 * Math.PI;
@@ -186,8 +209,8 @@ var Codec = class {
     }
     for (let i = 0; i < n; i++) this.out[offset + i] *= this.window[i];
   }
-  send(id, seq, input, m) {
-    const bytes = pack(this.side, m, id, seq, this.mode, input);
+  send(id, seq, input, m, replyHz) {
+    const bytes = pack(this.side, m, id, seq, this.mode, input, replyHz);
     const phases = new Uint8Array(12), per = 1 << m;
     this.symbol(0, this.side, m, 0);
     let j = 1;
@@ -398,10 +421,6 @@ var SoundGuard = class {
   }
 };
 
-// src/transport/bands.js
-var BANDS = Object.freeze([20600, 20400, 20300]);
-var TIMEOUTS = Object.freeze([0.46, 0.65, 1.05]);
-
 // src/transport/diagnostics.js
 var trials = 20;
 function median(values) {
@@ -409,10 +428,20 @@ function median(values) {
   const mid = Math.floor(v.length / 2);
   return !v.length ? null : v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
 }
-function summarize({ bandHz, profile, attempts, elapsed, roundTrips, host, guest }) {
+function summarize({
+  bandHz,
+  replyBandHz = bandHz,
+  profile,
+  attempts,
+  elapsed,
+  roundTrips,
+  host,
+  guest
+}) {
   const replies = roundTrips.length;
   return {
     bandHz,
+    replyBandHz,
     profile,
     attempts,
     replies,
@@ -425,11 +454,14 @@ function summarize({ bandHz, profile, attempts, elapsed, roundTrips, host, guest
   };
 }
 function winner(rows) {
-  return rows.filter((r) => r.qualified).sort((a, b) => b.kbps - a.kbps || a.rttMs - b.rttMs || b.bandHz - a.bandHz)[0] ?? null;
+  return rows.filter((r) => r.qualified).sort(
+    (a, b) => b.replies - a.replies || b.kbps - a.kbps || a.rttMs - b.rttMs || b.bandHz - a.bandHz
+  )[0] ?? null;
 }
 function payload(index, serial) {
   const data = Uint8Array.of(index, serial, 0, 0, 0, 0, 0, 0, 0, 0);
-  for (let i = 3; i < data.length; i++) data[i] = serial * 73 + i * 157 ^ serial >>> i;
+  data[3] = serial >>> 8;
+  for (let i = 4; i < data.length; i++) data[i] = serial * 73 + i * 157 ^ serial >>> i;
   return data;
 }
 var Diagnostics = class {
@@ -454,10 +486,12 @@ var Diagnostics = class {
     return 0;
   }
   send() {
-    const profile = Math.floor(this.index / BANDS.length);
-    const band = this.index % BANDS.length;
+    const { profile, bandHz, replyBandHz } = PRESETS[this.index];
+    const band = BANDS.indexOf(bandHz);
+    this.receiveBand = BANDS.indexOf(replyBandHz);
     this.row ??= {
-      bandHz: BANDS[band],
+      bandHz,
+      replyBandHz,
       profile,
       attempts: 0,
       elapsed: 0,
@@ -478,7 +512,7 @@ var Diagnostics = class {
     r.attempts++;
     if (msg) {
       r.roundTrips.push(ms);
-      r.host.push(snrDb(msg.power, this.noise[this.index % BANDS.length]));
+      r.host.push(snrDb(msg.power, this.noise[this.receiveBand]));
       r.guest.push(msg.input[2] ? msg.input[2] - 101 : null);
     }
     const result = summarize(r);
@@ -486,7 +520,7 @@ var Diagnostics = class {
     if (r.attempts === trials || r.attempts - r.roundTrips.length >= 2) {
       this.rows.push(result);
       this.row = null;
-      if (++this.index === BANDS.length * 3) {
+      if (++this.index === PRESETS.length) {
         const best = winner(this.rows);
         if (!best) {
           this.emit({ kind: "complete", best: null });
@@ -501,17 +535,25 @@ var Diagnostics = class {
     this.send();
   }
   announce() {
-    this.active.send(this.id, 31, payload(255, 255), this.best.profile);
+    const data = payload(255, 255);
+    data[2] = BANDS.indexOf(this.best.replyBandHz);
+    this.active.send(this.id, 31, data, this.best.profile);
     this.next = this.frame + this.active.end + Math.round(0.04 * this.rate);
     this.repeats--;
   }
   reply(msg, band) {
-    if (this.id === msg.id && msg.seq === 31 && msg.input[0] === 255 && msg.input[1] === 255) {
-      this.emit({ kind: "setting", bandHz: BANDS[band], profile: msg.m });
+    if (this.id === msg.id && msg.input.length === 10 && msg.input[2] < 3 && msg.seq === 31 && msg.input[0] === 255 && msg.input[1] === 255) {
+      this.emit({
+        kind: "setting",
+        bandHz: BANDS[band],
+        replyBandHz: BANDS[msg.input[2]],
+        profile: msg.m
+      });
       return this.finish("Scan complete.");
     }
-    const [index, serial] = msg.input;
-    if (msg.input.length !== 10 || index !== msg.m * BANDS.length + band || serial <= this.serial || msg.seq !== serial % 32 || this.id !== null && this.id !== msg.id)
+    const index = msg.input[0], serial = msg.input[1] + 256 * msg.input[3];
+    const setting = PRESETS[index];
+    if (msg.input.length !== 10 || !setting || setting.bandHz !== BANDS[band] || setting.profile !== msg.m || serial > trials * PRESETS.length || serial <= this.serial || msg.seq !== serial % 32 || this.id !== null && this.id !== msg.id)
       return;
     this.id = msg.id;
     this.serial = serial;
@@ -520,9 +562,9 @@ var Diagnostics = class {
     const db = snrDb(msg.power, this.noise[band]);
     const data = payload(index, serial);
     data[2] = db === null ? 0 : Math.min(255, Math.max(1, Math.round(db) + 101));
-    this.active = this.codecs[band];
+    this.active = this.codecs[BANDS.indexOf(setting.replyBandHz)];
     this.active.send(this.id, msg.seq, data, msg.m);
-    this.emit({ kind: "peer", bandHz: BANDS[band], profile: msg.m, guestDb: db });
+    this.emit({ kind: "peer", ...setting, guestDb: db });
   }
   step(sample) {
     if (this.dead) return 0;
@@ -541,7 +583,7 @@ var Diagnostics = class {
     if (this.guest && !this.last) {
       if (this.frame >= this.rate * 420)
         return this.finish("Listening paused after seven minutes. Start the guest again.");
-    } else if (this.frame - this.started > this.rate * 240)
+    } else if (this.frame - this.started > this.rate * 390)
       return this.finish("Scan time limit reached.");
     if (this.guard.paused) return this.guard.mute(this.active);
     if (this.best) {
@@ -563,12 +605,51 @@ var Diagnostics = class {
       }
     } else {
       if (!this.row) this.send();
-      const msg = this.active.input(sample);
-      if (msg && msg.id === this.id && msg.seq === this.serial % 32 && msg.m === this.row.profile && msg.input.length === 10 && msg.input[0] === this.index && msg.input[1] === this.serial)
+      const msg = this.codecs[this.receiveBand].input(sample);
+      if (msg && msg.id === this.id && msg.seq === this.serial % 32 && msg.m === this.row.profile && msg.input.length === 10 && msg.input[0] === this.index && msg.input[1] + 256 * msg.input[3] === this.serial)
         this.record(msg);
       else if (this.frame >= this.deadline) this.record(null);
     }
     return this.dead ? 0 : this.active?.output() ?? 0;
+  }
+};
+
+// src/transport/routes.js
+var Routes = class {
+  constructor(bands) {
+    this.pairs = bands.flatMap(
+      (_, offset) => bands.map((_2, tx) => ({ tx, rx: (tx + offset) % bands.length }))
+    );
+    this.restart();
+  }
+  restart() {
+    this.queue = [...this.pairs];
+    this.scores = new Map(this.pairs.map((pair) => [pair, 0]));
+    this.round = 1;
+    this.current = this.queue.shift();
+    this.locked = false;
+  }
+  record(ok) {
+    if (this.locked) return;
+    if (ok) this.scores.set(this.current, this.scores.get(this.current) + 1);
+    if (!this.queue.length) {
+      const ranked = this.pairs.slice().sort((a, b) => this.scores.get(b) - this.scores.get(a));
+      const best = this.scores.get(ranked[0]);
+      if (!best) {
+        this.restart();
+        return "empty";
+      }
+      if (this.round === 3) {
+        this.current = ranked[0];
+        this.locked = true;
+        return;
+      }
+      this.queue = ranked.filter(
+        (p) => this.scores.get(p) + 3 - this.round >= best && this.scores.get(p) > 0
+      );
+      this.round++;
+    }
+    this.current = this.queue.shift();
   }
 };
 
@@ -603,6 +684,8 @@ var Quality = class {
       rttMs: this.rttMs,
       gapMs: this.gapMs,
       bandHz: s.bands[s.band],
+      replyBandHz: s.bands[s.replyBand],
+      scanning: !!s.routes && !s.routes.locked,
       profile: s.profile,
       received: s.received,
       noiseChangeDb: s.guard.rise
@@ -612,7 +695,7 @@ var Quality = class {
 
 // src/transport/session.js
 var Session = class {
-  constructor(rate, { role, id, mode, bandHz, profile = 0 }, emit) {
+  constructor(rate, { role, id, mode, bandHz, replyBandHz = bandHz, profile = 0 }, emit) {
     this.rate = rate;
     this.guest = role === "guest";
     this.id = id;
@@ -620,10 +703,13 @@ var Session = class {
     this.verifying = this.messaging && this.guest;
     this.emit = emit;
     this.filter = highPass();
-    this.bands = bandHz === void 0 ? [20400, 20300, 20600] : [bandHz];
+    this.bands = [20400, 20300, 20600];
+    this.fixed = bandHz !== void 0;
+    if (!this.guest && !this.fixed) this.routes = new Routes(this.bands);
     this.codecs = this.bands.map((band) => new Codec(rate, +this.guest, mode, band));
-    this.codec = this.codecs[0];
-    this.band = 0;
+    this.band = this.fixed ? this.bands.indexOf(bandHz) : 0;
+    this.replyBand = this.fixed ? this.bands.indexOf(replyBandHz) : 0;
+    this.codec = this.codecs[this.guest ? this.replyBand : this.band];
     this.guard = new SoundGuard(rate);
     this.local = new Uint8Array();
     this.seq = -1;
@@ -644,15 +730,31 @@ var Session = class {
     this.emit({ kind: "end", reason });
   }
   transmit() {
+    if (this.routes) {
+      const { tx, rx } = this.routes.current;
+      this.band = tx;
+      this.replyBand = rx;
+      this.codec = this.codecs[tx];
+      if (!this.routes.locked && !this.received)
+        this.emit({ kind: "search", bandHz: this.bands[tx], replyBandHz: this.bands[rx] });
+    }
     this.seq = (this.seq + 1) % 32;
     this.sent = this.frame;
     this.pending = true;
     const payload2 = this.messaging && this.received && !this.local.length ? Uint8Array.of(1) : this.local;
-    this.codec.send(this.id, this.seq, payload2, this.profile);
+    this.codec.send(
+      this.id,
+      this.seq,
+      payload2,
+      this.profile,
+      this.band === this.replyBand ? void 0 : this.bands[this.replyBand]
+    );
   }
   receive(msg, band) {
     let rtt = null;
     if (this.guest) {
+      const reply = msg.replyHz === void 0 ? band : this.bands.indexOf(msg.replyHz);
+      if (reply < 0 || this.fixed && (band !== this.band || reply !== this.replyBand)) return;
       if (!this.last) {
         this.id = msg.id;
         this.started = this.frame;
@@ -666,13 +768,15 @@ var Session = class {
       if (msg.input.length === 10 || msg.input.length === 1 && msg.input[0] === 1)
         this.verifying = false;
       this.band = band;
-      this.codec = this.codecs[band];
+      this.replyBand = reply;
+      this.codec = this.codecs[reply];
       this.seq = msg.seq;
       this.profile = msg.m;
       this.codec.send(this.id, msg.seq, this.local, msg.m);
     } else {
       if (!this.pending || msg.seq !== this.seq || msg.id !== this.id || msg.m !== this.profile)
         return;
+      this.routes?.record(true);
       this.pending = false;
       this.streak = this.misses = 0;
       if (++this.good >= 12 && this.profile > this.initialProfile) {
@@ -691,6 +795,7 @@ var Session = class {
       bytes: msg.input,
       stats: {
         bandHz: this.bands[this.band],
+        replyBandHz: this.bands[this.replyBand],
         profile: this.profile,
         rttMs: rtt,
         received: this.received,
@@ -705,16 +810,19 @@ var Session = class {
     this.good = 0;
     this.quality.record(false);
     if (this.misses >= 9) this.nextAttempt = this.frame + Math.round(0.8 * this.rate);
+    if (this.routes && !this.routes.locked) {
+      if (this.routes.record(false) === "empty")
+        this.profile = this.profile === 2 ? this.initialProfile : this.profile + 1;
+      return;
+    }
     if (++this.streak < 3) return;
+    this.routes?.restart();
     this.streak = 0;
     if (this.profile < 2) {
       this.profile++;
       return;
     }
-    this.band = (this.band + 1) % this.codecs.length;
-    this.codec = this.codecs[this.band];
     this.profile = this.initialProfile;
-    this.emit({ kind: "search", bandHz: this.bands[this.band] });
   }
   step(sample) {
     if (this.dead) return 0;
@@ -738,7 +846,7 @@ var Session = class {
         if (msg) this.receive(msg, i);
       }
     } else {
-      const msg = this.codec.input(x);
+      const msg = this.codecs[this.replyBand].input(x);
       if (msg) this.receive(msg, this.band);
     }
     if (!this.guest) {

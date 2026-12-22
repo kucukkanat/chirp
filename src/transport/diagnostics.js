@@ -1,7 +1,7 @@
 import { Codec } from '../dsp/codec.js'
 import { SoundGuard } from '../dsp/guard.js'
 import { highPass, binPower, snrDb } from '../dsp/power.js'
-import { BANDS, TIMEOUTS } from './bands.js'
+import { BANDS, TIMEOUTS, PRESETS } from './bands.js'
 
 const trials = 20
 function median(values) {
@@ -9,10 +9,20 @@ function median(values) {
   const mid = Math.floor(v.length / 2)
   return !v.length ? null : v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2
 }
-export function summarize({ bandHz, profile, attempts, elapsed, roundTrips, host, guest }) {
+export function summarize({
+  bandHz,
+  replyBandHz = bandHz,
+  profile,
+  attempts,
+  elapsed,
+  roundTrips,
+  host,
+  guest,
+}) {
   const replies = roundTrips.length
   return {
     bandHz,
+    replyBandHz,
     profile,
     attempts,
     replies,
@@ -28,12 +38,16 @@ export function winner(rows) {
   return (
     rows
       .filter((r) => r.qualified)
-      .sort((a, b) => b.kbps - a.kbps || a.rttMs - b.rttMs || b.bandHz - a.bandHz)[0] ?? null
+      .sort(
+        (a, b) =>
+          b.replies - a.replies || b.kbps - a.kbps || a.rttMs - b.rttMs || b.bandHz - a.bandHz,
+      )[0] ?? null
   )
 }
 function payload(index, serial) {
   const data = Uint8Array.of(index, serial, 0, 0, 0, 0, 0, 0, 0, 0)
-  for (let i = 3; i < data.length; i++) data[i] = (serial * 73 + i * 157) ^ (serial >>> i)
+  data[3] = serial >>> 8
+  for (let i = 4; i < data.length; i++) data[i] = (serial * 73 + i * 157) ^ (serial >>> i)
   return data
 }
 // The guest listens across all bands, so even complete loss on one band
@@ -60,10 +74,12 @@ export class Diagnostics {
     return 0
   }
   send() {
-    const profile = Math.floor(this.index / BANDS.length)
-    const band = this.index % BANDS.length
+    const { profile, bandHz, replyBandHz } = PRESETS[this.index]
+    const band = BANDS.indexOf(bandHz)
+    this.receiveBand = BANDS.indexOf(replyBandHz)
     this.row ??= {
-      bandHz: BANDS[band],
+      bandHz,
+      replyBandHz,
       profile,
       attempts: 0,
       elapsed: 0,
@@ -84,7 +100,7 @@ export class Diagnostics {
     r.attempts++
     if (msg) {
       r.roundTrips.push(ms)
-      r.host.push(snrDb(msg.power, this.noise[this.index % BANDS.length]))
+      r.host.push(snrDb(msg.power, this.noise[this.receiveBand]))
       r.guest.push(msg.input[2] ? msg.input[2] - 101 : null)
     }
     const result = summarize(r)
@@ -93,7 +109,7 @@ export class Diagnostics {
     if (r.attempts === trials || r.attempts - r.roundTrips.length >= 2) {
       this.rows.push(result)
       this.row = null
-      if (++this.index === BANDS.length * 3) {
+      if (++this.index === PRESETS.length) {
         const best = winner(this.rows)
         if (!best) {
           this.emit({ kind: 'complete', best: null })
@@ -110,19 +126,38 @@ export class Diagnostics {
     this.send()
   }
   announce() {
-    this.active.send(this.id, 31, payload(255, 255), this.best.profile)
+    const data = payload(255, 255)
+    data[2] = BANDS.indexOf(this.best.replyBandHz)
+    this.active.send(this.id, 31, data, this.best.profile)
     this.next = this.frame + this.active.end + Math.round(0.04 * this.rate)
     this.repeats--
   }
   reply(msg, band) {
-    if (this.id === msg.id && msg.seq === 31 && msg.input[0] === 255 && msg.input[1] === 255) {
-      this.emit({ kind: 'setting', bandHz: BANDS[band], profile: msg.m })
+    if (
+      this.id === msg.id &&
+      msg.input.length === 10 &&
+      msg.input[2] < 3 &&
+      msg.seq === 31 &&
+      msg.input[0] === 255 &&
+      msg.input[1] === 255
+    ) {
+      this.emit({
+        kind: 'setting',
+        bandHz: BANDS[band],
+        replyBandHz: BANDS[msg.input[2]],
+        profile: msg.m,
+      })
       return this.finish('Scan complete.')
     }
-    const [index, serial] = msg.input
+    const index = msg.input[0],
+      serial = msg.input[1] + 256 * msg.input[3]
+    const setting = PRESETS[index]
     if (
       msg.input.length !== 10 ||
-      index !== msg.m * BANDS.length + band ||
+      !setting ||
+      setting.bandHz !== BANDS[band] ||
+      setting.profile !== msg.m ||
+      serial > trials * PRESETS.length ||
       serial <= this.serial ||
       msg.seq !== serial % 32 ||
       (this.id !== null && this.id !== msg.id)
@@ -135,9 +170,9 @@ export class Diagnostics {
     const db = snrDb(msg.power, this.noise[band])
     const data = payload(index, serial)
     data[2] = db === null ? 0 : Math.min(255, Math.max(1, Math.round(db) + 101))
-    this.active = this.codecs[band]
+    this.active = this.codecs[BANDS.indexOf(setting.replyBandHz)]
     this.active.send(this.id, msg.seq, data, msg.m)
-    this.emit({ kind: 'peer', bandHz: BANDS[band], profile: msg.m, guestDb: db })
+    this.emit({ kind: 'peer', ...setting, guestDb: db })
   }
   step(sample) {
     if (this.dead) return 0
@@ -156,7 +191,7 @@ export class Diagnostics {
     if (this.guest && !this.last) {
       if (this.frame >= this.rate * 420)
         return this.finish('Listening paused after seven minutes. Start the guest again.')
-    } else if (this.frame - this.started > this.rate * 240)
+    } else if (this.frame - this.started > this.rate * 390)
       return this.finish('Scan time limit reached.')
     if (this.guard.paused) return this.guard.mute(this.active)
     if (this.best) {
@@ -178,7 +213,7 @@ export class Diagnostics {
       }
     } else {
       if (!this.row) this.send()
-      const msg = this.active.input(sample)
+      const msg = this.codecs[this.receiveBand].input(sample)
       if (
         msg &&
         msg.id === this.id &&
@@ -186,7 +221,7 @@ export class Diagnostics {
         msg.m === this.row.profile &&
         msg.input.length === 10 &&
         msg.input[0] === this.index &&
-        msg.input[1] === this.serial
+        msg.input[1] + 256 * msg.input[3] === this.serial
       )
         this.record(msg)
       else if (this.frame >= this.deadline) this.record(null)

@@ -352,16 +352,16 @@ update()</code></pre>
   onDiagnostic(event) {
     if (event.kind === 'probe') console.table(event.result)
     if (event.kind === 'complete') console.log(event.best)
-    if (event.kind === 'setting') console.log(event.bandHz, event.profile)
+    if (event.kind === 'setting') console.log(event.bandHz, event.replyBandHz, event.profile)
   }
 })
 // Inside a tap handler
 await scan.start()</code></pre>
         <p>
           Each preset uses 12 carriers spaced 100 Hz apart starting at 20.6, 20.4 or 20.3 kHz. Each
-          band is tested with all three frame durations. After two misses the scan skips the
-          remaining probes for that preset. The fastest preset with at least 19 replies in 20 probes
-          wins.
+          pair is tested with three frame durations for 27 presets in total. Allow up to 6½ minutes.
+          After two misses the scan skips the remaining probes for that preset. At least 19 replies
+          in 20 probes qualify. More replies win, with payload rate breaking ties.
         </p>
         <p>
           The host receives cumulative <code>probe</code> results. <code>kbps</code> counts 80
@@ -376,12 +376,22 @@ await scan.start()</code></pre>
           The host receives <code>complete</code> with <code>best</code> or null. The guest receives
           <code>peer</code> with its latest local SNR and a final <code>setting</code> if the
           announcement arrives. After both people confirm no audible tones, pass the matching
-          <code>bandHz</code> and <code>profile</code> to fresh links. Without a preset the host
-          starts at 20400 Hz and profile 0. If there are no replies it tries 20300 then 20600 Hz.
-          Guests listen across all three. Pass an explicit bandHz to lock a band. Use
-          onSearch(bandHz) for changes and stats.bandHz for the active band. Host fallback may
-          increase redundancy. If settings disagree or the guest misses the announcement, repeat the
-          scan. After the first probe, the guest stops if 35 seconds pass without another.
+          <code>bandHz</code>, <code>replyBandHz</code> and <code>profile</code> to both links. Keep
+          the same host. For example, <code>{ bandHz: 20300, replyBandHz: 20600 }</code> sends host
+          frames at 20.3–21.4 kHz and guest replies at 20.6–21.7 kHz. A single bandHz locks both
+          directions to that band.
+        </p>
+        <p>
+          For automatic tuning, omit both frequencies. Update both devices first. The host tries
+          nine ordered pairs during normal traffic and retests successful pairs for up to three
+          rounds. More valid replies win, with same-band pairs first on ties. Three consecutive
+          misses on a locked route restart tuning. Tests can briefly slow delivery. The host reports
+          initial probes via <code>onSearch(bandHz, replyBandHz)</code>. Track tuning with
+          <code>onQuality(q)</code> and <code>q.scanning</code> on the host. Stats and quality
+          always list the host’s transmit band first and the guest’s reply band second. Host
+          fallback may increase redundancy. If settings disagree or the guest misses the
+          announcement, repeat the scan. After the first probe, the guest stops if 35 seconds pass
+          without another.
         </p>
         <h2 id="audio">How it works</h2>
         <p>
@@ -410,7 +420,7 @@ await scan.start()</code></pre>
           Keep both apps open. Hockey pauses play and Messages keeps the pending delivery while the
           host retries the same session. Misses increase redundancy, then cycle the available bands.
           After nine consecutive misses Chirp spaces probes farther apart. An explicit preset stays
-          on its chosen band. A new peer or a closed microphone requires a fresh session.
+          on its chosen pair. A new peer or a closed microphone requires a fresh session.
         </p>
         <p>
           Tap the signal panel to inspect <code>history</code>, up to 16 boolean outcomes from
@@ -426,7 +436,7 @@ await scan.start()</code></pre>
           and unauthenticated. Keep only one pair active within earshot. Close the link when idle.
           Guests listen silently for up to seven minutes before the first packet. The
           onListening(seconds) callback counts processed audio while waiting. The active limit
-          starts separately and lasts seven minutes for messages and state, four minutes for
+          starts separately and lasts seven minutes for messages and state, 6½ minutes for
           diagnostics. Hiding the page closes the link.
         </p>
         <h2 id="offline">Offline setup</h2>

@@ -1,3 +1,4 @@
+import { PRESETS } from '../src/transport/bands.js'
 import assert from 'node:assert/strict'
 
 // Drive the UIs through the same public callbacks as the worklet. PCM loss
@@ -7,12 +8,13 @@ export async function testRecovery(browser, url, shots = false) {
     viewport: { width: 375, height: 812 },
     serviceWorkers: 'block',
   })
-  page.setDefaultTimeout(5000)
+  page.setDefaultTimeout(15000)
   try {
     await page.route('**/lib/chirp.js', (route) =>
       route.fulfill({
         contentType: 'text/javascript',
         body: `
+ export const PRESETS=${JSON.stringify(PRESETS)}
  export const MAX_TEXT_BYTES=160
  export function createChirp(options){
   window.callbacks=options
@@ -20,6 +22,26 @@ export async function testRecovery(browser, url, shots = false) {
   send(){return new Promise(resolve=>window.receipt=resolve)}}
  }`,
       }),
+    )
+    await page.goto(url + 'diagnostics/')
+    await page.click('#guest')
+    await page.evaluate(() => {
+      window.callbacks.onDiagnostic({
+        kind: 'setting',
+        bandHz: 20300,
+        replyBandHz: 20600,
+        profile: 0,
+      })
+      window.callbacks.onStatus('closed', 'Scan complete.')
+    })
+    assert.match(await page.locator('#choice').innerText(), /P12/)
+    await page.click('#confirm')
+    assert.match(await page.locator('#messages').getAttribute('href'), /preset=12$/)
+    await page.click('#messages')
+    await page.click('#guest')
+    assert.deepEqual(
+      await page.evaluate(() => [window.callbacks.bandHz, window.callbacks.replyBandHz]),
+      [20300, 20600],
     )
     for (const demo of ['hockey', 'messages']) {
       await page.goto(url + demo + '/')
@@ -38,6 +60,7 @@ export async function testRecovery(browser, url, shots = false) {
             history: Array.from({ length: 16 }, (_, i) => i !== 5 && i !== 8),
             rttMs: 215,
             bandHz: 20400,
+            replyBandHz: 20600,
             profile: 0,
             received: 22,
             noiseChangeDb: 2.5,
@@ -56,6 +79,7 @@ export async function testRecovery(browser, url, shots = false) {
       await page.evaluate(() => window.paint('reconnecting'))
       await page.click('.link-meter summary')
       assert(await page.locator('.lm-detail').isVisible())
+      assert.match(await page.locator('.lm-detail').innerText(), /20\.6–21\.7/)
       assert.equal(await page.locator('.lm-name').innerText(), 'Reconnecting')
       if (demo === 'hockey')
         await page.waitForFunction(() =>

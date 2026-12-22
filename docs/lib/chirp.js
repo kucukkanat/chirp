@@ -1,6 +1,16 @@
 // src/transport/bands.js
 var BANDS = Object.freeze([20600, 20400, 20300]);
 var TIMEOUTS = Object.freeze([0.46, 0.65, 1.05]);
+var PRESETS = Object.freeze(
+  Array.from(
+    { length: 27 },
+    (_, i) => Object.freeze({
+      bandHz: BANDS[i % 3],
+      replyBandHz: BANDS[(i + Math.floor(i / 9)) % 3],
+      profile: Math.floor(i / 3) % 3
+    })
+  )
+);
 
 // src/transport/messages.js
 var MAX_TEXT_BYTES = 160;
@@ -87,6 +97,7 @@ function createChirp(options = {}) {
   const {
     role,
     bandHz = 20400,
+    replyBandHz,
     profile = 0,
     onDiagnostic,
     mode = "messages",
@@ -103,7 +114,7 @@ function createChirp(options = {}) {
   if (!["host", "guest"].includes(role)) throw new TypeError("Set role to host or guest.");
   if (!["messages", "state", "diagnostics"].includes(mode))
     throw new TypeError("Unknown link mode.");
-  if (!BANDS.includes(bandHz) || ![0, 1, 2].includes(profile))
+  if (replyBandHz !== void 0 && (!BANDS.includes(replyBandHz) || options.bandHz === void 0) || !BANDS.includes(bandHz) || ![0, 1, 2].includes(profile))
     throw new RangeError("Unsupported band or profile.");
   let status = "idle", ctx, stream, source, node, latestQuality, interruption, deadline;
   const change = (next, reason) => {
@@ -162,7 +173,7 @@ function createChirp(options = {}) {
       return;
     }
     if (data.kind === "search") {
-      onSearch?.(data.bandHz);
+      onSearch?.(data.bandHz, data.replyBandHz);
       return;
     }
     if (mode === "diagnostics") {
@@ -239,7 +250,7 @@ function createChirp(options = {}) {
       source = ctx.createMediaStreamSource(stream);
       node = new AudioWorkletNode(ctx, "chirp-v1", {
         outputChannelCount: [1],
-        processorOptions: { role, id, mode, bandHz: options.bandHz, profile }
+        processorOptions: { role, id, mode, bandHz: options.bandHz, replyBandHz, profile }
       });
       node.port.onmessage = receive;
       node.onprocessorerror = () => close("Audio processing failed.");
@@ -300,6 +311,7 @@ function createChirp(options = {}) {
 export {
   CAPACITY,
   MAX_TEXT_BYTES,
+  PRESETS,
   createChirp,
   isSupported
 };
