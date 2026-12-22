@@ -21,6 +21,7 @@ export class Session {
     this.seq = -1
     this.frame = 0
     this.last = 0
+    this.started = 0
     this.profile = profile
     this.pending = false
     this.dead = false
@@ -41,7 +42,10 @@ export class Session {
   receive(msg, band) {
     let rtt = null
     if (this.guest) {
-      if (!this.last) this.id = msg.id
+      if (!this.last) {
+        this.id = msg.id
+        this.started = this.frame
+      }
       if (this.id !== msg.id || msg.seq === this.seq) return
       this.band = band
       this.codec = this.codecs[band]
@@ -73,7 +77,7 @@ export class Session {
     if (this.dead) return 0
     this.frame++
     if (this.guard.unsafe(sample, this.last > 0 || this.pending)) {
-      this.finish('Sound below 19 kHz increased. Stop both devices and check the room.')
+      this.finish(this.guard.warning)
       return 0
     }
     if (this.frame === this.rate * 0.6) this.emit({ kind: 'ready' })
@@ -88,13 +92,18 @@ export class Session {
       const msg = this.codec.input(x)
       if (msg) this.receive(msg, this.band)
     }
-    if (this.frame > this.rate * 420) this.finish('Seven-minute audio limit reached.')
-    if (this.frame - this.last > this.rate * (this.last ? 10 : 35))
+    if (this.frame - this.started >= this.rate * 420) {
       this.finish(
-        this.last
-          ? 'Signal lost for 10 s after ' + this.received + ' packets.'
-          : 'No host packets in 35 s. Check that the host is sending and both devices use their built-in speakers and microphones.',
+        this.guest && !this.last
+          ? 'Listening paused after seven minutes. Tap Retry to wait again.'
+          : 'Seven-minute audio limit reached.',
       )
+      return 0
+    }
+    if (this.last && this.frame - this.last > this.rate * 10) {
+      this.finish('Signal lost for 10 s after ' + this.received + ' packets.')
+      return 0
+    }
     if (!this.guest && !this.dead) {
       if (this.pending && this.frame - this.sent > this.rate * TIMEOUTS[this.profile]) {
         this.pending = false

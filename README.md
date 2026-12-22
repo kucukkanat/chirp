@@ -6,6 +6,8 @@ Chirp is an experimental JavaScript library for exchanging short messages or liv
 
 ## Try it on two phones
 
+Open [Connect](https://kucukkanat.com/chirp/connect/) on both devices and check the build codes match. Host stays silent until you confirm the guest is ready. The guest listens for up to seven minutes before connecting.
+
 Start with [Diagnostics](https://kucukkanat.com/chirp/diagnostics/) on both phones. Start the guest first and wait for Ready before starting the host. Chirp compares nine band and speed combinations. The host shows delivered kbps, median RTT, SNR at each receiver and round-trip loss. Only presets with at least 19 replies out of 20 qualify. Stop both phones if anyone hears tones. If both screens show the same winning preset and neither listener heard tones, follow the demo links to use it.
 
 | [Air hockey](https://kucukkanat.com/chirp/hockey/) | [Messages](https://kucukkanat.com/chirp/messages/) |

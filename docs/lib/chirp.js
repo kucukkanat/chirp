@@ -95,14 +95,15 @@ function createChirp(options = {}) {
     onMessage,
     onState,
     onStats,
-    onSearch
+    onSearch,
+    onListening
   } = options;
   if (!["host", "guest"].includes(role)) throw new TypeError("Set role to host or guest.");
   if (!["messages", "state", "diagnostics"].includes(mode))
     throw new TypeError("Unknown link mode.");
   if (!BANDS.includes(bandHz) || ![0, 1, 2].includes(profile))
     throw new RangeError("Unsupported band or profile.");
-  let status = "idle", ctx, stream, source, node, deadline;
+  let status = "idle", ctx, stream, source, node, interruption, deadline;
   const change = (next, reason) => {
     status = next;
     onStatus?.(next, reason);
@@ -118,6 +119,7 @@ function createChirp(options = {}) {
   function close(reason = "Closed.") {
     if (status === "closed") return;
     clearTimeout(deadline);
+    clearTimeout(interruption);
     if (ctx) {
       ctx.onstatechange = null;
       document.removeEventListener("visibilitychange", hide);
@@ -142,6 +144,10 @@ function createChirp(options = {}) {
     if (data.kind === "ready") {
       clearTimeout(deadline);
       change("ready");
+      return;
+    }
+    if (data.kind === "listening") {
+      if (status === "ready") onListening?.(data.seconds);
       return;
     }
     if (data.kind === "search") {
@@ -223,10 +229,25 @@ function createChirp(options = {}) {
       node.port.onmessage = receive;
       node.onprocessorerror = () => close("Audio processing failed.");
       ctx.onstatechange = () => {
-        if (ctx.state !== "running") close("Audio interrupted.");
+        if (ctx.state === "running") {
+          clearTimeout(interruption);
+          interruption = void 0;
+        } else if (ctx.state === "closed" || status === "connected" || role !== "guest") {
+          close("Audio interrupted.");
+        } else if (!interruption) {
+          interruption = setTimeout(() => {
+            if (ctx.state !== "running")
+              close("Audio stayed paused. Check the microphone and tap Retry.");
+          }, 4e3);
+          ctx.resume().catch(() => {
+          });
+        }
       };
       stream.getAudioTracks()[0].onended = () => close("Microphone disconnected.");
-      deadline = setTimeout(() => close("No microphone samples received."), 5e3);
+      deadline = setTimeout(
+        () => close("No live microphone input. Check mute and the selected microphone, then retry."),
+        5e3
+      );
       source.connect(node);
       node.connect(ctx.destination);
     } catch (err) {

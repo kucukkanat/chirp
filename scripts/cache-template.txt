@@ -15,3 +15,6 @@ self.addEventListener('fetch',event=>{
  if(req.method!=='GET'||!req.url.startsWith(self.registration.scope))return
  event.respondWith(caches.open(cacheName).then(cache=>cache.match(req,{ignoreSearch:true})).then(res=>res||fetch(req)))
 })
+self.addEventListener('message',event=>{
+ if(event.data==='chirp-version')event.ports[0]?.postMessage(cacheName)
+})

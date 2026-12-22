@@ -6,6 +6,13 @@ export class SoundGuard {
     this.period = rate / 5
     this.sum = this.samples = this.windows = this.baseline = this.high = 0
   }
+  get warning() {
+    return (
+      'Sound guard stopped audio. Noise below 19 kHz rose ' +
+      Math.round(this.rise) +
+      ' dB. Stop both devices. If you heard tones, do not retry. Otherwise use lower volume in a quiet room.'
+    )
+  }
   unsafe(sample, active) {
     for (const f of this.filter) {
       const y = f[0] * sample + f[6]
@@ -23,6 +30,7 @@ export class SoundGuard {
     }
     if (!active) return false
     const rise = 10 * Math.log10((p + 1e-14) / (this.baseline + 1e-14))
+    this.rise = rise
     this.high = rise >= 6 ? this.high + 1 : 0
     return this.high >= 2
   }

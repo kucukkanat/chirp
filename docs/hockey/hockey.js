@@ -1,3 +1,4 @@
+import { prepareHost } from '../host.js'
 import { tuning, range } from '../settings.js'
 import { createChirp } from '../lib/chirp.js'
 import { Rink } from './physics.js'
@@ -17,7 +18,6 @@ let game = new Match(),
   link,
   wake,
   ticket = 0,
-  limit,
   ending
 let px = 1,
   scale = 1,
@@ -195,7 +195,6 @@ function publish() {
 }
 function release() {
   ticket++
-  clearTimeout(limit)
   clearTimeout(ending)
   link?.close()
   link = null
@@ -264,7 +263,6 @@ function startPlay() {
   stage = 'play'
   last = time()
   acc = 0
-  clearTimeout(limit)
   say('')
   set('status', cpu ? 'Practice · Orange' : side ? 'You · Pink' : 'You · Orange')
   if (cpu) set('net', 'No audio')
@@ -336,7 +334,7 @@ function receiveState(remote, { profile, rttMs }) {
   }
   publish()
 }
-$('retry').onclick = () => begin(side ? 'join' : 'host')
+$('retry').onclick = () => (side ? begin('join') : standby())
 $('back').onclick = () => {
   $('problem').hidden = true
   $('choices').hidden = $('help').hidden = false
@@ -382,6 +380,10 @@ async function begin(mode) {
       ...tuning,
       mode: 'state',
       role: side ? 'guest' : 'host',
+      onListening(seconds) {
+        if (n === ticket && stage === 'wait')
+          say('Ready · listening ' + seconds + 's · Start orange')
+      },
       onSearch(hz) {
         if (n === ticket) say('Trying ' + range(hz))
       },
@@ -399,16 +401,7 @@ async function begin(mode) {
     await link.start()
     if (n !== ticket) return
     publish()
-    say('Checking room noise…')
-    limit = setTimeout(
-      () =>
-        closeGame(
-          'No connection. Start pink first, then orange. Check microphone access on both devices.',
-          false,
-          true,
-        ),
-      38000,
-    )
+    say('Keep still · measuring room noise…')
   } catch (e) {
     if (n === ticket)
       closeGame(
@@ -485,7 +478,11 @@ function tick(t) {
   draw()
   requestAnimationFrame(tick)
 }
-$('host').onclick = () => begin('host')
+const standby = prepareHost(
+  () => begin('host'),
+  () => begin('join'),
+)
+$('host').onclick = standby
 $('join').onclick = () => begin('join')
 $('practice').onclick = () => begin('cpu')
 $('exit').onclick = () => closeGame('Game ended. Start both phones again for a new match.')

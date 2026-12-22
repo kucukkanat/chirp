@@ -64,6 +64,9 @@ try {
       'overflow ' + sub,
     )
   }
+  await visit('connect/')
+  await p.waitForSelector('nav:not([hidden])')
+  assert((await p.locator('#state').innerText()).includes('Offline ready'))
   await visit('hockey/')
   await p.waitForFunction(() => document.querySelector('#offline').textContent.includes('ready'))
   await p.click('#practice')
@@ -100,9 +103,13 @@ try {
       }
     })
     await p.click('#host')
+    assert(await p.locator('#transmit').isVisible())
+    assert(await p.locator('#retry').isHidden())
+    await p.click('#transmit')
     await p.waitForSelector('#retry')
     assert((await p.locator('body').innerText()).includes('Microphone blocked'))
     await p.click('#retry')
+    await p.click('#transmit')
     await p.waitForSelector('#retry')
     await p.click('#back')
     assert(await p.locator('#host').isVisible())
@@ -112,6 +119,7 @@ try {
   await p.waitForFunction(() => document.querySelector('#status').textContent.includes('Ready'))
   await p.click('#stop')
   await p.click('#host')
+  await p.click('#transmit')
   await p.waitForSelector('#history tr button')
   await p.click('#stop')
   assert(await p.locator('#result').isHidden())

@@ -1,3 +1,4 @@
+import { prepareHost } from '../host.js'
 import { tuning, range } from '../settings.js'
 import { createChirp, MAX_TEXT_BYTES } from '../lib/chirp.js'
 import { offline } from '../offline.js'
@@ -71,6 +72,10 @@ async function start(role) {
   link = createChirp({
     ...tuning,
     role,
+    onListening(seconds) {
+      if (current === session)
+        $('status').textContent = 'Guest listening · ' + seconds + 's · start host'
+    },
     onSearch(hz) {
       if (current === session) $('status').textContent = 'Trying ' + range(hz)
     },
@@ -93,7 +98,9 @@ async function start(role) {
           ? role === 'guest'
             ? 'listening · start host'
             : 'sending · waiting for guest'
-          : status)
+          : status === 'starting'
+            ? 'keep still · calibrating…'
+            : status)
       controls()
     },
     onMessage: (text) => bubble(text, false),
@@ -104,10 +111,14 @@ async function start(role) {
     if (current === session) reset(e.message)
   }
 }
-$('retry').onclick = () => start(lastRole)
+$('retry').onclick = () => (lastRole === 'host' ? standby() : start(lastRole))
 $('back').onclick = () => reset('')
 $('guest').onclick = () => start('guest')
-$('host').onclick = () => start('host')
+const standby = prepareHost(
+  () => start('host'),
+  () => start('guest'),
+)
+$('host').onclick = standby
 $('loop').onclick = () => start('echo')
 $('end').onclick = () => reset('Disconnected.')
 draft.oninput = controls

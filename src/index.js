@@ -28,6 +28,7 @@ export function createChirp(options = {}) {
     onState,
     onStats,
     onSearch,
+    onListening,
   } = options
   if (!['host', 'guest'].includes(role)) throw new TypeError('Set role to host or guest.')
   if (!['messages', 'state', 'diagnostics'].includes(mode))
@@ -39,6 +40,7 @@ export function createChirp(options = {}) {
     stream,
     source,
     node,
+    interruption,
     deadline
   const change = (next, reason) => {
     status = next
@@ -55,6 +57,7 @@ export function createChirp(options = {}) {
   function close(reason = 'Closed.') {
     if (status === 'closed') return
     clearTimeout(deadline)
+    clearTimeout(interruption)
     if (ctx) {
       ctx.onstatechange = null
       document.removeEventListener('visibilitychange', hide)
@@ -78,6 +81,10 @@ export function createChirp(options = {}) {
     if (data.kind === 'ready') {
       clearTimeout(deadline)
       change('ready')
+      return
+    }
+    if (data.kind === 'listening') {
+      if (status === 'ready') onListening?.(data.seconds)
       return
     }
     if (data.kind === 'search') {
@@ -159,10 +166,27 @@ export function createChirp(options = {}) {
       node.port.onmessage = receive
       node.onprocessorerror = () => close('Audio processing failed.')
       ctx.onstatechange = () => {
-        if (ctx.state !== 'running') close('Audio interrupted.')
+        if (ctx.state === 'running') {
+          clearTimeout(interruption)
+          interruption = undefined
+        } else if (ctx.state === 'closed' || status === 'connected' || role !== 'guest') {
+          close('Audio interrupted.')
+        } else if (!interruption) {
+          // A route change may briefly interrupt Safari after mic permission.
+          // Keep the existing track and try once, never reopen the microphone.
+          interruption = setTimeout(() => {
+            if (ctx.state !== 'running')
+              close('Audio stayed paused. Check the microphone and tap Retry.')
+          }, 4000)
+          ctx.resume().catch(() => {})
+        }
       }
       stream.getAudioTracks()[0].onended = () => close('Microphone disconnected.')
-      deadline = setTimeout(() => close('No microphone samples received.'), 5000)
+      deadline = setTimeout(
+        () =>
+          close('No live microphone input. Check mute and the selected microphone, then retry.'),
+        5000,
+      )
       source.connect(node)
       node.connect(ctx.destination)
     } catch (err) {

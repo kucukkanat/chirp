@@ -1,5 +1,5 @@
-const cacheName='chirp-pages-0b2bfe5c21c78d'
-const files=["assets/coil.js","assets/fonts/body.woff2","assets/fonts/head.woff2","assets/fonts/mono.woff2","assets/hockey.png","assets/icon.png","assets/icon.svg","assets/messages.png","assets/spring.png","diagnostics/index.html","diagnostics/manifest.webmanifest","diagnostics/scan.css","diagnostics/scan.js","guide.html","hockey/hockey.js","hockey/index.html","hockey/manifest.webmanifest","hockey/physics.js","index.html","lib/chirp.d.ts","lib/chirp.js","lib/worklet.js","llms.txt","messages/index.html","messages/manifest.webmanifest","messages/messages.css","messages/messages.js","offline.js","settings.js","site.css","site.js","./","hockey/","messages/","diagnostics/"]
+const cacheName='chirp-pages-b9a2b2b3b23d5c'
+const files=["assets/coil.js","assets/fonts/body.woff2","assets/fonts/head.woff2","assets/fonts/mono.woff2","assets/hockey.png","assets/icon.png","assets/icon.svg","assets/messages.png","assets/spring.png","connect/index.html","diagnostics/index.html","diagnostics/manifest.webmanifest","diagnostics/scan.css","diagnostics/scan.js","guide.html","hockey/hockey.js","hockey/index.html","hockey/manifest.webmanifest","hockey/physics.js","host.js","index.html","lib/chirp.d.ts","lib/chirp.js","lib/worklet.js","llms.txt","messages/index.html","messages/manifest.webmanifest","messages/messages.css","messages/messages.js","offline.js","settings.js","site.css","site.js","./","hockey/","messages/","diagnostics/","connect/"]
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const cache=await caches.open(cacheName)
  await cache.addAll(files.map(f=>new Request(new URL(f,self.location.href),{cache:'reload'})))
@@ -14,4 +14,7 @@ self.addEventListener('fetch',event=>{
  const req=event.request
  if(req.method!=='GET'||!req.url.startsWith(self.registration.scope))return
  event.respondWith(caches.open(cacheName).then(cache=>cache.match(req,{ignoreSearch:true})).then(res=>res||fetch(req)))
+})
+self.addEventListener('message',event=>{
+ if(event.data==='chirp-version')event.ports[0]?.postMessage(cacheName)
 })

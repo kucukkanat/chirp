@@ -1,3 +1,4 @@
+import { prepareHost } from '../host.js'
 import { createChirp } from '../lib/chirp.js'
 import { offline } from '../offline.js'
 import { preset, range } from '../settings.js'
@@ -98,11 +99,14 @@ async function start(role) {
   display(null)
   for (const id of ['setup', 'result', 'links', 'history']) $(id).hidden = true
   for (const id of ['stop', 'live']) $(id).hidden = false
-  show('status', 'Allow microphone access. Measuring room noise…')
+  show('status', 'Allow microphone access. Keep still for 2 seconds…')
   const current = createChirp({
     role,
     mode: 'diagnostics',
     onDiagnostic: report,
+    onListening(seconds) {
+      show('status', 'Ready · listening ' + seconds + 's · Start host on the other device')
+    },
     onStatus(status, reason) {
       if (status === 'ready')
         show(
@@ -130,7 +134,11 @@ async function start(role) {
     await current.start()
   } catch {}
 }
-$('host').onclick = () => start('host')
+const standby = prepareHost(
+  () => start('host'),
+  () => start('guest'),
+)
+$('host').onclick = standby
 $('guest').onclick = () => start('guest')
 $('stop').onclick = () => link?.close()
 $('live').onclick = () => {

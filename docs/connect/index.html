@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Connect two devices · Chirp</title>
+    <link rel="stylesheet" href="../site.css" />
+    <style>
+      body {
+        background: #3605ae;
+        color: white;
+        min-height: 100vh;
+      }
+      main {
+        width: min(92%, 560px);
+        margin: 0 auto;
+        padding: 6vh 0;
+      }
+      h1 {
+        font-size: clamp(36px, 9vw, 66px);
+        margin: 30px 0 16px;
+      }
+      #state {
+        font: 13px/1.6 var(--mono);
+        color: #ffc3ee;
+        margin: 22px 0;
+      }
+      nav {
+        display: grid;
+        gap: 12px;
+      }
+      [hidden] {
+        display: none;
+      }
+      nav a,
+      button {
+        padding: 16px;
+        border: 0;
+        border-radius: 20px;
+        background: #fffaf0;
+        color: var(--ink);
+        font-weight: 800;
+        text-decoration: none;
+      }
+      nav a:first-child {
+        background: var(--orange);
+      }
+      nav a:last-child {
+        background: var(--pink);
+      }
+      small {
+        display: block;
+        margin-top: 24px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <a class="brand" href="../">Chirp</a>
+      <h1>Connect two devices</h1>
+      <p>
+        Choose the same demo on both devices. Start the <b>guest</b> first. Once the listening
+        counter moves, start the <b>host</b> on the other device.
+      </p>
+      <p id="state" role="status">Checking the offline copy…</p>
+      <button hidden onclick="location.reload()">Check again</button>
+      <nav hidden>
+        <a href="../diagnostics/">Diagnostics ↗</a><a href="../hockey/">Air Hockey ↗</a
+        ><a href="../messages/">Messages ↗</a>
+      </nav>
+      <small
+        >Keep both screens open. The guest waits up to seven minutes. Use built-in microphones and
+        speakers at low volume. Stop both devices if you hear tones.</small
+      >
+    </main>
+    <script>
+      const statusLabel = document.querySelector('#state')
+      function ready(text) {
+        statusLabel.textContent = text
+        document.querySelector('nav').hidden = false
+      }
+      async function check() {
+        if (!('serviceWorker' in navigator))
+          return ready('Online only · offline storage unavailable')
+        const sw = navigator.serviceWorker
+        const registration = await sw.register('../sw.js', { updateViaCache: 'none' })
+        if (!registration.installing && navigator.onLine)
+          await registration.update().catch(() => {})
+        // An old cache-first worker can still own this tab during an update.
+        // Verify that the controller serving the next navigation supports this build.
+        for (let i = 0; i < 60; i++) {
+          const worker = sw.controller
+          if (worker && !registration.installing && !registration.waiting) {
+            const version = await new Promise((resolve) => {
+              const channel = new MessageChannel()
+              const timer = setTimeout(() => resolve(null), 400)
+              channel.port1.onmessage = (e) => {
+                clearTimeout(timer)
+                resolve(e.data)
+              }
+              worker.postMessage('chirp-version', [channel.port2])
+            })
+            if (version && worker === sw.controller)
+              return ready(
+                'Offline ready · build ' +
+                  version.slice(-8) +
+                  ' · Match this code on both devices.',
+              )
+          }
+          await new Promise((resolve) => setTimeout(resolve, 300))
+        }
+        throw new Error()
+      }
+      check().catch(() => {
+        statusLabel.textContent =
+          'Could not verify the update. Connect to the internet, then check again.'
+        document.querySelector('button').hidden = false
+      })
+    </script>
+  </body>
+</html>

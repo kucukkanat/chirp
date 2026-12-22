@@ -318,6 +318,9 @@ var SoundGuard = class {
     this.period = rate / 5;
     this.sum = this.samples = this.windows = this.baseline = this.high = 0;
   }
+  get warning() {
+    return "Sound guard stopped audio. Noise below 19 kHz rose " + Math.round(this.rise) + " dB. Stop both devices. If you heard tones, do not retry. Otherwise use lower volume in a quiet room.";
+  }
   unsafe(sample, active) {
     for (const f of this.filter) {
       const y = f[0] * sample + f[6];
@@ -335,6 +338,7 @@ var SoundGuard = class {
     }
     if (!active) return false;
     const rise = 10 * Math.log10((p + 1e-14) / (this.baseline + 1e-14));
+    this.rise = rise;
     this.high = rise >= 6 ? this.high + 1 : 0;
     return this.high >= 2;
   }
@@ -385,6 +389,7 @@ var Diagnostics = class {
     this.codecs = BANDS.map((hz) => new Codec(rate, +this.guest, "diagnostics", hz));
     this.noise = BANDS.map(() => 0);
     this.window = new Float32Array(this.codecs[0].size);
+    this.started = 0;
     this.frame = this.last = this.serial = this.index = 0;
     this.dead = false;
     this.rows = [];
@@ -456,6 +461,7 @@ var Diagnostics = class {
       return;
     this.id = msg.id;
     this.serial = serial;
+    if (!this.last) this.started = this.frame;
     this.last = this.frame;
     const db = snrDb(msg.power, this.noise[band]);
     const data = payload(index, serial);
@@ -467,8 +473,7 @@ var Diagnostics = class {
   step(sample) {
     if (this.dead) return 0;
     this.frame++;
-    if (this.guard.unsafe(sample, this.serial > 0))
-      return this.finish("Sound increased. Stop both phones and check the room.");
+    if (this.guard.unsafe(sample, this.serial > 0)) return this.finish(this.guard.warning);
     sample = this.filter(sample);
     if (this.frame <= this.rate * 0.6) {
       this.window[(this.frame - 1) % this.window.length] = sample;
@@ -479,7 +484,11 @@ var Diagnostics = class {
       if (this.frame === this.rate * 0.6) this.emit({ kind: "ready" });
       return 0;
     }
-    if (this.frame > this.rate * 240) return this.finish("Scan time limit reached.");
+    if (this.guest && !this.last) {
+      if (this.frame >= this.rate * 420)
+        return this.finish("Listening paused after seven minutes. Start the guest again.");
+    } else if (this.frame - this.started > this.rate * 240)
+      return this.finish("Scan time limit reached.");
     if (this.best) {
       if (this.frame >= this.next) {
         if (this.repeats) this.announce();
@@ -491,7 +500,7 @@ var Diagnostics = class {
       return this.active.output();
     }
     if (this.guest) {
-      if (this.frame - this.last > this.rate * 35)
+      if (this.last && this.frame - this.last > this.rate * 35)
         return this.finish("Listening ended. Check the host results or restart both phones.");
       for (let i = 0; i < this.codecs.length; i++) {
         const msg = this.codecs[i].input(sample);
@@ -525,6 +534,7 @@ var Session = class {
     this.seq = -1;
     this.frame = 0;
     this.last = 0;
+    this.started = 0;
     this.profile = profile;
     this.pending = false;
     this.dead = false;
@@ -545,7 +555,10 @@ var Session = class {
   receive(msg, band) {
     let rtt = null;
     if (this.guest) {
-      if (!this.last) this.id = msg.id;
+      if (!this.last) {
+        this.id = msg.id;
+        this.started = this.frame;
+      }
       if (this.id !== msg.id || msg.seq === this.seq) return;
       this.band = band;
       this.codec = this.codecs[band];
@@ -577,7 +590,7 @@ var Session = class {
     if (this.dead) return 0;
     this.frame++;
     if (this.guard.unsafe(sample, this.last > 0 || this.pending)) {
-      this.finish("Sound below 19 kHz increased. Stop both devices and check the room.");
+      this.finish(this.guard.warning);
       return 0;
     }
     if (this.frame === this.rate * 0.6) this.emit({ kind: "ready" });
@@ -592,11 +605,16 @@ var Session = class {
       const msg = this.codec.input(x);
       if (msg) this.receive(msg, this.band);
     }
-    if (this.frame > this.rate * 420) this.finish("Seven-minute audio limit reached.");
-    if (this.frame - this.last > this.rate * (this.last ? 10 : 35))
+    if (this.frame - this.started >= this.rate * 420) {
       this.finish(
-        this.last ? "Signal lost for 10 s after " + this.received + " packets." : "No host packets in 35 s. Check that the host is sending and both devices use their built-in speakers and microphones."
+        this.guest && !this.last ? "Listening paused after seven minutes. Tap Retry to wait again." : "Seven-minute audio limit reached."
       );
+      return 0;
+    }
+    if (this.last && this.frame - this.last > this.rate * 10) {
+      this.finish("Signal lost for 10 s after " + this.received + " packets.");
+      return 0;
+    }
     if (!this.guest && !this.dead) {
       if (this.pending && this.frame - this.sent > this.rate * TIMEOUTS[this.profile]) {
         this.pending = false;
@@ -634,13 +652,27 @@ var ChirpProcessor = class extends AudioWorkletProcessor {
       options.processorOptions,
       (msg) => this.port.postMessage(msg)
     );
+    this.warmup = Math.round(sampleRate * 1.4);
+    this.nextTick = sampleRate;
     this.port.onmessage = (e) => {
       this.session.local = e.data;
     };
   }
   process(inputs, outputs) {
     const source = inputs[0][0], dest = outputs[0][0];
-    if (source) for (let i = 0; i < dest.length; i++) dest[i] = this.session.step(source[i]);
+    if (source)
+      for (let i = 0; i < dest.length; i++) {
+        if (this.warmup > 0) {
+          if (this.warmup < Math.round(sampleRate * 1.4) || source[i] !== 0) this.warmup--;
+          continue;
+        }
+        dest[i] = this.session.step(source[i]);
+      }
+    const s = this.session;
+    if (s.guest && !s.dead && !s.last && s.frame >= this.nextTick) {
+      this.port.postMessage({ kind: "listening", seconds: this.nextTick / sampleRate });
+      this.nextTick += sampleRate;
+    }
     return !this.session.dead;
   }
 };

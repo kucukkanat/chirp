@@ -49,6 +49,7 @@ export class Diagnostics {
     this.codecs = BANDS.map((hz) => new Codec(rate, +this.guest, 'diagnostics', hz))
     this.noise = BANDS.map(() => 0)
     this.window = new Float32Array(this.codecs[0].size)
+    this.started = 0
     this.frame = this.last = this.serial = this.index = 0
     this.dead = false
     this.rows = []
@@ -129,6 +130,7 @@ export class Diagnostics {
       return
     this.id = msg.id
     this.serial = serial
+    if (!this.last) this.started = this.frame
     this.last = this.frame
     const db = snrDb(msg.power, this.noise[band])
     const data = payload(index, serial)
@@ -140,8 +142,7 @@ export class Diagnostics {
   step(sample) {
     if (this.dead) return 0
     this.frame++
-    if (this.guard.unsafe(sample, this.serial > 0))
-      return this.finish('Sound increased. Stop both phones and check the room.')
+    if (this.guard.unsafe(sample, this.serial > 0)) return this.finish(this.guard.warning)
     sample = this.filter(sample)
     if (this.frame <= this.rate * 0.6) {
       this.window[(this.frame - 1) % this.window.length] = sample
@@ -152,7 +153,11 @@ export class Diagnostics {
       if (this.frame === this.rate * 0.6) this.emit({ kind: 'ready' })
       return 0
     }
-    if (this.frame > this.rate * 240) return this.finish('Scan time limit reached.')
+    if (this.guest && !this.last) {
+      if (this.frame >= this.rate * 420)
+        return this.finish('Listening paused after seven minutes. Start the guest again.')
+    } else if (this.frame - this.started > this.rate * 240)
+      return this.finish('Scan time limit reached.')
     if (this.best) {
       if (this.frame >= this.next) {
         if (this.repeats) this.announce()
@@ -164,7 +169,7 @@ export class Diagnostics {
       return this.active.output()
     }
     if (this.guest) {
-      if (this.frame - this.last > this.rate * 35)
+      if (this.last && this.frame - this.last > this.rate * 35)
         return this.finish('Listening ended. Check the host results or restart both phones.')
       for (let i = 0; i < this.codecs.length; i++) {
         const msg = this.codecs[i].input(sample)

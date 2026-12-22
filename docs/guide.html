@@ -368,7 +368,7 @@ await scan.start()</code></pre>
           Guests listen across all three. Pass an explicit bandHz to lock a band. Use
           onSearch(bandHz) for changes and stats.bandHz for the active band. Host fallback may
           increase redundancy. If settings disagree or the guest misses the announcement, repeat the
-          scan. The guest stops after 35 seconds without a probe.
+          scan. After the first probe, the guest stops if 35 seconds pass without another.
         </p>
         <h2 id="audio">How it works</h2>
         <p>
@@ -380,14 +380,18 @@ await scan.start()</code></pre>
         </p>
         <p>
           The link expects 44.1 or 48 kHz audio and requests raw microphone settings. A device may
-          ignore those settings. A relative sound guard closes the local session after two 200 ms
-          windows at least 6 dB above its initial low-band baseline. Very quiet baselines or speech
-          can cause false stops. The guard cannot certify inaudibility.
+          ignore those settings. The worklet skips 1.4 seconds of microphone startup before
+          measuring a 600 ms baseline. A relative sound guard closes the local session after two 200
+          ms windows at least 6 dB above its initial low-band baseline. Very quiet baselines or
+          speech can cause false stops. The guard cannot certify inaudibility.
         </p>
         <p>
           Audio is processed locally. The library does not upload recordings. Pairing is automatic
           and unauthenticated. Keep only one pair active within earshot. Close the link when idle.
-          Each session has a seven-minute limit and closes when the page is hidden.
+          Guests listen silently for up to seven minutes before the first packet. The
+          onListening(seconds) callback counts processed audio while waiting. The active limit
+          starts separately and lasts seven minutes for messages and state, four minutes for
+          diagnostics. Hiding the page closes the link.
         </p>
         <h2 id="offline">Offline setup</h2>
         <p>

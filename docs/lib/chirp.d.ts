@@ -18,6 +18,7 @@ export interface Options {
   onMessage?: (text: string) => void
   onState?: (bytes: Uint8Array, stats: Stats) => void
   onStats?: (stats: Stats) => void
+  onListening?: (seconds: number) => void
   onSearch?: (bandHz: BandHz) => void
 }
 export interface Link {
