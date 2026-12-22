@@ -1,3 +1,4 @@
+import { tuning } from '../settings.js'
 import { createChirp } from '../lib/chirp.js'
 import { Rink } from './physics.js'
 import { offline } from '../offline.js'
@@ -348,6 +349,7 @@ async function begin(mode) {
   }
   try {
     link = createChirp({
+      ...tuning,
       mode: 'state',
       role: side ? 'guest' : 'host',
       onStatus(status, reason) {

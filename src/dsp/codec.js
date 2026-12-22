@@ -1,3 +1,4 @@
+import { binPower } from './power.js'
 import { sections } from './filters.js'
 import { pack, unpack, FRAME_SIZE } from '../transport/frame.js'
 const tau = 2 * Math.PI
@@ -5,7 +6,7 @@ const ramp = (x) => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, x)))
 // Live link. Each packet starts with a known multitone symbol that also
 // provides timing and a phase reference. Subsequent symbols carry 24 bits.
 export class Codec {
-  constructor(r, side, mode = 'state') {
+  constructor(r, side, mode = 'state', bandHz = 20400) {
     if (!sections[r]) throw new RangeError('Expected 44100 or 48000 Hz')
     this.mode = mode
     this.blocks = FRAME_SIZE / 3
@@ -21,12 +22,12 @@ export class Codec {
       let c = new Float32Array(this.L),
         s = new Float32Array(this.L)
       for (let i = 0; i < this.L; i++) {
-        let z = (tau * (20400 + k * 100) * i) / r
+        let z = (tau * (bandHz + k * 100) * i) / r
         c[i] = Math.cos(z)
         s[i] = Math.sin(z)
       }
       this.tables.push([c, s])
-      this.drift.push(tau * (20400 + k * 100) * (this.L / r - 0.014))
+      this.drift.push(tau * (bandHz + k * 100) * (this.L / r - 0.014))
     }
     this.window = Float32Array.from(
       { length: this.L },
@@ -44,8 +45,8 @@ export class Codec {
     this.waiting = []
     this.lock = 0
     const d = this.stride
-    this.c = Float64Array.from({ length: d }, (_, j) => Math.cos((tau * 20950 * j) / r))
-    this.s = Float64Array.from({ length: d }, (_, j) => -Math.sin((tau * 20950 * j) / r))
+    this.c = Float64Array.from({ length: d }, (_, j) => Math.cos((tau * (bandHz + 550) * j) / r))
+    this.s = Float64Array.from({ length: d }, (_, j) => -Math.sin((tau * (bandHz + 550) * j) / r))
     const n = (this.N = Math.floor(this.L / d))
     this.re = new Float64Array(n)
     this.im = new Float64Array(n)
@@ -209,6 +210,17 @@ export class Codec {
       let msg = this.decode(w.start, w.m)
       if (++w.m > 2) this.waiting.splice(j, 1)
       if (msg) {
+        if (this.mode === 'diagnostics') {
+          const count = 1 + this.blocks * (1 << msg.m)
+          let power = 0
+          for (let j = 0; j < count; j++)
+            power += binPower(
+              this,
+              this.history,
+              (w.start + j * this.L + this.start) % this.history.length,
+            )
+          msg.power = power / count
+        }
         this.waiting.length = 0
         this.top = 0
         this.lock = this.time + 0.005 * this.r

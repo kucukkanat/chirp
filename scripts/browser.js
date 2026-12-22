@@ -92,6 +92,14 @@ try {
   await p.click('#guest')
   await p.waitForFunction(() => document.querySelector('#status').textContent.includes('listening'))
   await p.click('#end')
+  await visit('diagnostics/')
+  await p.click('#guest')
+  await p.waitForFunction(() => document.querySelector('#status').textContent.includes('Ready'))
+  await p.click('#stop')
+  await p.click('#host')
+  await p.waitForSelector('#history tr button')
+  await p.click('#stop')
+  assert(await p.locator('#result').isHidden())
   await visit('guide.html')
   await visit('')
   await p.waitForSelector('#coil.loaded')
@@ -130,7 +138,7 @@ try {
     await writeFile('docs/assets/icon.png', Buffer.from(icon.split(',')[1], 'base64'))
   }
   await ctx.setOffline(true)
-  for (let sub of ['hockey/', 'messages/', 'guide.html', 'llms.txt']) {
+  for (let sub of ['hockey/', 'messages/', 'diagnostics/', 'guide.html', 'llms.txt']) {
     await p.goto(url + sub)
     assert(
       !(await p
@@ -138,6 +146,10 @@ try {
         .innerText()
         .then((x) => x.includes('ERR_INTERNET_DISCONNECTED'))),
     )
+    if (sub === 'diagnostics/') {
+      await p.click('#guest')
+      await p.click('#stop')
+    }
     if (sub === 'hockey/') {
       await p.click('#practice')
       await p.click('#exit')

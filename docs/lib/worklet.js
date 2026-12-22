@@ -1,3 +1,22 @@
+// src/dsp/power.js
+function binPower(codec, samples, first) {
+  let total = 0;
+  for (const [cos, sin] of codec.tables) {
+    let a = 0, b = 0, p = first;
+    for (let i = 0; i < codec.size; i++) {
+      a += samples[p] * cos[i];
+      b += samples[p] * sin[i];
+      if (++p === samples.length) p = 0;
+    }
+    total += a * a + b * b;
+  }
+  return total;
+}
+function snrDb(total, noise) {
+  if (!(noise > 0 && total > noise)) return null;
+  return 10 * Math.log10((total - noise) / noise);
+}
+
 // src/dsp/filters.js
 var sections = {
   44100: [
@@ -53,14 +72,14 @@ function checksum(bytes) {
 }
 var CAPACITY = 10;
 var FRAME_SIZE = 15;
-function pack(side, profile, id, seq, mode, payload) {
-  if (!(payload instanceof Uint8Array) || payload.length > CAPACITY)
+function pack(side, profile, id, seq, mode, payload2) {
+  if (!(payload2 instanceof Uint8Array) || payload2.length > CAPACITY)
     throw new RangeError("Expected at most 10 bytes");
   const frame = new Uint8Array(FRAME_SIZE);
   frame[0] = side << 7 | profile << 5 | seq;
   frame[1] = id;
-  frame[2] = (mode === "messages" ? 176 : 160) | payload.length;
-  frame.set(payload, 3);
+  frame[2] = tagFor(mode) | payload2.length;
+  frame.set(payload2, 3);
   const c = checksum(frame.subarray(0, 13));
   frame[13] = c >> 8;
   frame[14] = c;
@@ -68,17 +87,18 @@ function pack(side, profile, id, seq, mode, payload) {
 }
 function unpack(bytes, side, profile, mode) {
   const [header, id, tag] = bytes, len = tag & 15;
-  if (bytes.length !== FRAME_SIZE || !id || header >> 7 === side || (header >> 5 & 3) !== profile || len > CAPACITY || (tag & 240) !== (mode === "messages" ? 176 : 160))
+  if (bytes.length !== FRAME_SIZE || !id || header >> 7 === side || (header >> 5 & 3) !== profile || len > CAPACITY || (tag & 240) !== tagFor(mode))
     return null;
   if (checksum(bytes.subarray(0, 13)) !== (bytes[13] << 8 | bytes[14])) return null;
   return { id, seq: header & 31, input: bytes.slice(3, 3 + len), m: profile };
 }
+var tagFor = (mode) => mode === "diagnostics" ? 192 : mode === "messages" ? 176 : 160;
 
 // src/dsp/codec.js
 var tau = 2 * Math.PI;
 var ramp = (x) => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, x)));
 var Codec = class {
-  constructor(r, side, mode = "state") {
+  constructor(r, side, mode = "state", bandHz = 20400) {
     if (!sections[r]) throw new RangeError("Expected 44100 or 48000 Hz");
     this.mode = mode;
     this.blocks = FRAME_SIZE / 3;
@@ -93,12 +113,12 @@ var Codec = class {
     for (let k = 0; k < 12; k++) {
       let c = new Float32Array(this.L), s = new Float32Array(this.L);
       for (let i = 0; i < this.L; i++) {
-        let z = tau * (20400 + k * 100) * i / r;
+        let z = tau * (bandHz + k * 100) * i / r;
         c[i] = Math.cos(z);
         s[i] = Math.sin(z);
       }
       this.tables.push([c, s]);
-      this.drift.push(tau * (20400 + k * 100) * (this.L / r - 0.014));
+      this.drift.push(tau * (bandHz + k * 100) * (this.L / r - 0.014));
     }
     this.window = Float32Array.from(
       { length: this.L },
@@ -116,8 +136,8 @@ var Codec = class {
     this.waiting = [];
     this.lock = 0;
     const d = this.stride;
-    this.c = Float64Array.from({ length: d }, (_, j) => Math.cos(tau * 20950 * j / r));
-    this.s = Float64Array.from({ length: d }, (_, j) => -Math.sin(tau * 20950 * j / r));
+    this.c = Float64Array.from({ length: d }, (_, j) => Math.cos(tau * (bandHz + 550) * j / r));
+    this.s = Float64Array.from({ length: d }, (_, j) => -Math.sin(tau * (bandHz + 550) * j / r));
     const n = this.N = Math.floor(this.L / d);
     this.re = new Float64Array(n);
     this.im = new Float64Array(n);
@@ -263,6 +283,17 @@ var Codec = class {
       let msg = this.decode(w.start, w.m);
       if (++w.m > 2) this.waiting.splice(j, 1);
       if (msg) {
+        if (this.mode === "diagnostics") {
+          const count = 1 + this.blocks * (1 << msg.m);
+          let power = 0;
+          for (let j2 = 0; j2 < count; j2++)
+            power += binPower(
+              this,
+              this.history,
+              (w.start + j2 * this.L + this.start) % this.history.length
+            );
+          msg.power = power / count;
+        }
         this.waiting.length = 0;
         this.top = 0;
         this.lock = this.time + 5e-3 * this.r;
@@ -301,20 +332,186 @@ var SoundGuard = class {
   }
 };
 
+// src/transport/bands.js
+var BANDS = Object.freeze([20600, 20400, 20300]);
+var TIMEOUTS = Object.freeze([0.46, 0.65, 1.05]);
+
+// src/transport/diagnostics.js
+var trials = 20;
+function median(values) {
+  const v = values.filter(Number.isFinite).sort((a, b) => a - b);
+  const mid = Math.floor(v.length / 2);
+  return !v.length ? null : v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
+}
+function summarize({ bandHz, profile, attempts, elapsed, roundTrips, host, guest }) {
+  const replies = roundTrips.length;
+  return {
+    bandHz,
+    profile,
+    attempts,
+    replies,
+    loss: 1 - replies / attempts,
+    kbps: replies * 80 / elapsed,
+    rttMs: median(roundTrips),
+    hostDb: median(host),
+    guestDb: median(guest),
+    qualified: attempts === trials && replies >= trials - 1
+  };
+}
+function winner(rows) {
+  return rows.filter((r) => r.qualified).sort((a, b) => b.kbps - a.kbps || a.rttMs - b.rttMs || b.bandHz - a.bandHz)[0] ?? null;
+}
+function payload(index, serial) {
+  const data = Uint8Array.of(index, serial, 0, 0, 0, 0, 0, 0, 0, 0);
+  for (let i = 3; i < data.length; i++) data[i] = serial * 73 + i * 157 ^ serial >>> i;
+  return data;
+}
+var Diagnostics = class {
+  constructor(rate, { role, id }, emit) {
+    this.rate = rate;
+    this.emit = emit;
+    this.guest = role === "guest";
+    this.id = this.guest ? null : id;
+    this.guard = new SoundGuard(rate);
+    this.codecs = BANDS.map((hz) => new Codec(rate, +this.guest, "diagnostics", hz));
+    this.noise = BANDS.map(() => 0);
+    this.window = new Float32Array(this.codecs[0].size);
+    this.frame = this.last = this.serial = this.index = 0;
+    this.dead = false;
+    this.rows = [];
+  }
+  finish(reason) {
+    this.dead = true;
+    this.emit({ kind: "end", reason });
+    return 0;
+  }
+  send() {
+    const profile = Math.floor(this.index / BANDS.length);
+    const band = this.index % BANDS.length;
+    this.row ??= {
+      bandHz: BANDS[band],
+      profile,
+      attempts: 0,
+      elapsed: 0,
+      roundTrips: [],
+      host: [],
+      guest: []
+    };
+    this.sent = this.frame;
+    this.active = this.codecs[band];
+    this.serial++;
+    this.active.send(this.id, this.serial % 32, payload(this.index, this.serial), profile);
+    this.deadline = this.sent + this.rate * TIMEOUTS[profile];
+  }
+  record(msg) {
+    const r = this.row;
+    const ms = (this.frame - this.sent) * 1e3 / this.rate;
+    r.elapsed += ms;
+    r.attempts++;
+    if (msg) {
+      r.roundTrips.push(ms);
+      r.host.push(snrDb(msg.power, this.noise[this.index % BANDS.length]));
+      r.guest.push(msg.input[2] ? msg.input[2] - 101 : null);
+    }
+    const result = summarize(r);
+    this.emit({ kind: "probe", result });
+    if (r.attempts === trials || r.attempts - r.roundTrips.length >= 2) {
+      this.rows.push(result);
+      this.row = null;
+      if (++this.index === BANDS.length * 3) {
+        const best = winner(this.rows);
+        if (!best) {
+          this.emit({ kind: "complete", best: null });
+          return this.finish("Scan complete.");
+        }
+        this.best = best;
+        this.active = this.codecs[BANDS.indexOf(best.bandHz)];
+        this.repeats = 3;
+        return this.announce();
+      }
+    }
+    this.send();
+  }
+  announce() {
+    this.active.send(this.id, 31, payload(255, 255), this.best.profile);
+    this.next = this.frame + this.active.end + Math.round(0.04 * this.rate);
+    this.repeats--;
+  }
+  reply(msg, band) {
+    if (this.id === msg.id && msg.seq === 31 && msg.input[0] === 255 && msg.input[1] === 255) {
+      this.emit({ kind: "setting", bandHz: BANDS[band], profile: msg.m });
+      return this.finish("Scan complete.");
+    }
+    const [index, serial] = msg.input;
+    if (msg.input.length !== 10 || index !== msg.m * BANDS.length + band || serial <= this.serial || msg.seq !== serial % 32 || this.id !== null && this.id !== msg.id)
+      return;
+    this.id = msg.id;
+    this.serial = serial;
+    this.last = this.frame;
+    const db = snrDb(msg.power, this.noise[band]);
+    const data = payload(index, serial);
+    data[2] = db === null ? 0 : Math.min(255, Math.max(1, Math.round(db) + 101));
+    this.active = this.codecs[band];
+    this.active.send(this.id, msg.seq, data, msg.m);
+    this.emit({ kind: "peer", bandHz: BANDS[band], profile: msg.m, guestDb: db });
+  }
+  step(sample) {
+    if (this.dead) return 0;
+    this.frame++;
+    if (this.guard.unsafe(sample, this.serial > 0))
+      return this.finish("Sound increased. Stop both phones and check the room.");
+    if (this.frame <= this.rate * 0.6) {
+      this.window[(this.frame - 1) % this.window.length] = sample;
+      if (this.frame % this.window.length === 0)
+        this.codecs.forEach((c, i) => {
+          this.noise[i] += binPower(c, this.window, 0) / 60;
+        });
+      if (this.frame === this.rate * 0.6) this.emit({ kind: "ready" });
+      return 0;
+    }
+    if (this.frame > this.rate * 240) return this.finish("Scan time limit reached.");
+    if (this.best) {
+      if (this.frame >= this.next) {
+        if (this.repeats) this.announce();
+        else {
+          this.emit({ kind: "complete", best: this.best });
+          return this.finish("Scan complete.");
+        }
+      }
+      return this.active.output();
+    }
+    if (this.guest) {
+      if (this.frame - this.last > this.rate * 35)
+        return this.finish("Listening ended. Check the host results or restart both phones.");
+      for (let i = 0; i < this.codecs.length; i++) {
+        const msg = this.codecs[i].input(sample);
+        if (msg) this.reply(msg, i);
+      }
+    } else {
+      if (!this.row) this.send();
+      const msg = this.active.input(sample);
+      if (msg && msg.id === this.id && msg.seq === this.serial % 32 && msg.m === this.row.profile && msg.input.length === 10 && msg.input[0] === this.index && msg.input[1] === this.serial)
+        this.record(msg);
+      else if (this.frame >= this.deadline) this.record(null);
+    }
+    return this.dead ? 0 : this.active?.output() ?? 0;
+  }
+};
+
 // src/transport/session.js
 var Session = class {
-  constructor(rate, { role, id, mode }, emit) {
+  constructor(rate, { role, id, mode, bandHz, profile = 0 }, emit) {
     this.rate = rate;
     this.guest = role === "guest";
     this.id = id;
     this.emit = emit;
-    this.codec = new Codec(rate, +this.guest, mode);
+    this.codec = new Codec(rate, +this.guest, mode, bandHz);
     this.guard = new SoundGuard(rate);
     this.local = new Uint8Array();
     this.seq = -1;
     this.frame = 0;
     this.last = 0;
-    this.profile = 0;
+    this.profile = profile;
     this.pending = false;
     this.dead = false;
     this.loss = 0;
@@ -374,7 +571,7 @@ var Session = class {
     if (this.frame - this.last > this.rate * (this.last ? 10 : 35))
       this.finish("No peer signal. Start the guest first and check both microphones.");
     if (!this.guest && !this.dead) {
-      if (this.pending && this.frame - this.sent > this.rate * [0.46, 0.65, 1.05][this.profile]) {
+      if (this.pending && this.frame - this.sent > this.rate * TIMEOUTS[this.profile]) {
         this.pending = false;
         this.loss++;
         if (++this.streak >= 3) {
@@ -395,7 +592,8 @@ var Session = class {
 var ChirpProcessor = class extends AudioWorkletProcessor {
   constructor(options) {
     super();
-    this.session = new Session(
+    const Engine = options.processorOptions.mode === "diagnostics" ? Diagnostics : Session;
+    this.session = new Engine(
       sampleRate,
       options.processorOptions,
       (msg) => this.port.postMessage(msg)

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Diagnostics · Chirp</title>
+    <meta name="theme-color" content="#3502a5" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="../assets/icon.png" />
+    <link rel="stylesheet" href="../site.css" />
+    <link rel="stylesheet" href="scan.css" />
+    <script type="module" src="scan.js"></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="../">Chirp</a><small id="offline">Saving…</small
+      ><a href="../guide.html#diagnostics">Guide ↗</a>
+    </header>
+    <main>
+      <h1>Diagnostics</h1>
+      <p>Find the fastest link between two phones.</p>
+      <section class="panel">
+        <div id="setup">
+          <p>
+            <b>1.</b> Use low speaker volume in a quiet room. Keep phones 10–20 cm apart. Disconnect
+            headphones.
+          </p>
+          <p>
+            <b>2.</b> Start the guest. When it says ready, start the host. Keep both screens on for
+            up to 3 minutes.
+          </p>
+          <strong>Stop both phones if anyone hears a tone.</strong>
+          <div class="buttons">
+            <button id="guest">Join as guest</button><button id="host">Start host</button>
+          </div>
+        </div>
+        <button hidden id="stop">Stop scan</button>
+        <p id="status" role="status">Both phones need microphone access.</p>
+        <div id="result" hidden>
+          <h2 id="choice"></h2>
+          <p id="summary"></p>
+          <button id="confirm">Neither of us heard tones</button>
+          <div class="buttons" id="links" hidden>
+            <a id="hockey">Hockey ↗</a><a id="messages">Messages ↗</a>
+          </div>
+        </div>
+      </section>
+      <section class="meter">
+        <div class="row"><b id="band">Waiting for signal</b><small id="phase">IDLE</small></div>
+        <div class="tracks" aria-hidden="true"></div>
+        <div class="metrics">
+          <div>Payload rate<b id="speed">—</b></div>
+          <div>Round trip<b id="rtt">—</b></div>
+          <div>Host SNR<b id="hostDb">—</b></div>
+          <div>Guest SNR<b id="guestDb">—</b></div>
+          <div>Round-trip loss<b id="loss">—</b></div>
+          <div>Replies / probes<b id="count">—</b></div>
+        </div>
+      </section>
+      <section class="panel" id="history" hidden>
+        <h2>Band comparison</h2>
+        <p>Tap a row to inspect it. A check means at least 19 of 20 replies arrived.</p>
+        <table>
+          <thead>
+            <tr>
+              <th>Band · kHz</th>
+              <th>kbps</th>
+              <th>RTT · ms</th>
+              <th>Loss</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <button id="live">Follow live scan</button>
+      </section>
+      <details>
+        <summary>How to read the scan</summary>
+        <p>
+          The host tests three overlapping 12-tone bands at 84, 154 and 294 ms per frame. Each
+          preset gets up to 20 probes. Two misses rule it out early. The fastest qualifying preset
+          wins. Repeat in your actual environment.
+        </p>
+        <p>
+          Rate counts 80 acknowledged payload bits per exchange divided by elapsed time, including
+          timeouts. Text delivery adds overhead. RTT is median round-trip time. Loss counts missing
+          replies in either direction. A dash means no estimate.
+        </p>
+        <p>
+          Each receiver compares carrier power in decoded frames with its first 600 ms of room
+          noise. Host and guest SNR are estimates in dB. The guest shows only its latest local
+          reading. Host readings are medians for successful exchanges.
+        </p>
+        <p>
+          High frequencies may still be audible. The sound guard can stop a scan when room noise
+          rises. It cannot certify inaudibility. If you hear anything, stop both devices and skip
+          the preset.
+        </p>
+      </details>
+    </main>
+  </body>
+</html>

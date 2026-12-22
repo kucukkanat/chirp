@@ -21,3 +21,9 @@
 5. In state mode call link.setState(Uint8Array) after start resolves. Send complete 1–10 byte snapshots. onState(bytes, stats) may repeat values or skip updates. Agree on and validate a binary schema. Use onStats(stats) to observe profile, received, rttMs and timeouts. The last two are null on the guest.
 6. Call link.close() on teardown. Listen for closed and the optional reason. A hidden tab, lost signal, sound guard or seven-minute timeout can end the session. Reconnect with new instances. Never loop automatic mic restarts.
 7. Test local UI without hardware via Messages local echo and Hockey practice. Validate the real acoustic link on two devices. Never report simulated timing as measured hardware latency.
+
+## Diagnostics
+
+- [Two-phone scan](https://kucukkanat.com/chirp/diagnostics/) and [integration](https://kucukkanat.com/chirp/guide.html#diagnostics)
+- Use mode 'diagnostics' on both devices, guest first. Handle onDiagnostic(event). Host 'probe' carries cumulative result per preset. 'complete' carries best or null. Guest 'peer' carries guestDb and 'setting' carries the winning bandHz and profile if received. A closed link with no completion is inconclusive.
+- Only after both listeners confirm no audible tones, create new state or messages links with matching bandHz (20300, 20400 or 20600) and profile (0, 1 or 2). Never treat SNR as an audibility test. kbps is acknowledged payload per direction, loss is a round-trip fraction, rttMs and SNR estimates can be null.

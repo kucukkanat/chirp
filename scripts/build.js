@@ -42,7 +42,7 @@ const digest = createHash('sha256')
 const template = await readFile('scripts/cache-template.txt', 'utf8')
 digest.update(template)
 for (const f of files) digest.update(f).update(await readFile('docs/' + f))
-files.push('./', 'hockey/', 'messages/')
+files.push('./', 'hockey/', 'messages/', 'diagnostics/')
 await writeFile(
   'docs/sw.js',
   template

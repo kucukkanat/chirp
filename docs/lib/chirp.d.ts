@@ -8,7 +8,10 @@ export type Stats = {
 }
 export interface Options {
   role: Role
-  mode?: 'messages' | 'state'
+  mode?: 'messages' | 'state' | 'diagnostics'
+  bandHz?: BandHz
+  profile?: Stats['profile']
+  onDiagnostic?: (event: DiagnosticEvent) => void
   workletUrl?: string | URL
   onStatus?: (status: Status, reason?: string) => void
   onMessage?: (text: string) => void
@@ -26,3 +29,20 @@ export declare function createChirp(options: Options): Link
 export declare function isSupported(): boolean
 export declare const MAX_TEXT_BYTES: 160
 export declare const CAPACITY: 10
+export type BandHz = 20300 | 20400 | 20600
+export type Setting = { bandHz: BandHz; profile: Stats['profile'] }
+export type ScanResult = Setting & {
+  attempts: number
+  replies: number
+  loss: number
+  kbps: number
+  rttMs: number | null
+  hostDb: number | null
+  guestDb: number | null
+  qualified: boolean
+}
+export type DiagnosticEvent =
+  | { kind: 'probe'; result: ScanResult }
+  | { kind: 'complete'; best: ScanResult | null }
+  | ({ kind: 'peer'; guestDb: number | null } & Setting)
+  | ({ kind: 'setting' } & Setting)

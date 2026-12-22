@@ -16,7 +16,7 @@ export function pack(side, profile, id, seq, mode, payload) {
   const frame = new Uint8Array(FRAME_SIZE)
   frame[0] = (side << 7) | (profile << 5) | seq
   frame[1] = id
-  frame[2] = (mode === 'messages' ? 0xb0 : 0xa0) | payload.length
+  frame[2] = tagFor(mode) | payload.length
   frame.set(payload, 3)
   const c = checksum(frame.subarray(0, 13))
   frame[13] = c >> 8
@@ -32,9 +32,10 @@ export function unpack(bytes, side, profile, mode) {
     header >> 7 === side ||
     ((header >> 5) & 3) !== profile ||
     len > CAPACITY ||
-    (tag & 240) !== (mode === 'messages' ? 0xb0 : 0xa0)
+    (tag & 240) !== tagFor(mode)
   )
     return null
   if (checksum(bytes.subarray(0, 13)) !== ((bytes[13] << 8) | bytes[14])) return null
   return { id, seq: header & 31, input: bytes.slice(3, 3 + len), m: profile }
 }
+const tagFor = (mode) => (mode === 'diagnostics' ? 0xc0 : mode === 'messages' ? 0xb0 : 0xa0)

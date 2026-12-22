@@ -1,3 +1,4 @@
+import { tuning } from '../settings.js'
 import { createChirp, MAX_TEXT_BYTES } from '../lib/chirp.js'
 import { offline } from '../offline.js'
 const $ = (id) => document.getElementById(id)
@@ -52,6 +53,7 @@ async function start(role) {
     return
   }
   link = createChirp({
+    ...tuning,
     role,
     onStatus(status, reason) {
       if (current !== session) return

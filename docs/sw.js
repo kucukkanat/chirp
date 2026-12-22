@@ -1,5 +1,5 @@
-const cacheName='chirp-pages-3d644663f57eb1'
-const files=["assets/coil.js","assets/fonts/body.woff2","assets/fonts/head.woff2","assets/fonts/mono.woff2","assets/hockey.png","assets/icon.png","assets/icon.svg","assets/messages.png","assets/spring.png","guide.html","hockey/hockey.js","hockey/index.html","hockey/manifest.webmanifest","hockey/physics.js","index.html","lib/chirp.d.ts","lib/chirp.js","lib/worklet.js","llms.txt","messages/index.html","messages/manifest.webmanifest","messages/messages.css","messages/messages.js","offline.js","site.css","site.js","./","hockey/","messages/"]
+const cacheName='chirp-pages-768e1c8bf8c567'
+const files=["assets/coil.js","assets/fonts/body.woff2","assets/fonts/head.woff2","assets/fonts/mono.woff2","assets/hockey.png","assets/icon.png","assets/icon.svg","assets/messages.png","assets/spring.png","diagnostics/index.html","diagnostics/manifest.webmanifest","diagnostics/scan.css","diagnostics/scan.js","guide.html","hockey/hockey.js","hockey/index.html","hockey/manifest.webmanifest","hockey/physics.js","index.html","lib/chirp.d.ts","lib/chirp.js","lib/worklet.js","llms.txt","messages/index.html","messages/manifest.webmanifest","messages/messages.css","messages/messages.js","offline.js","settings.js","site.css","site.js","./","hockey/","messages/","diagnostics/"]
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const cache=await caches.open(cacheName)
  await cache.addAll(files.map(f=>new Request(new URL(f,self.location.href),{cache:'reload'})))

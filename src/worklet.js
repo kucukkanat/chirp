@@ -1,8 +1,10 @@
+import { Diagnostics } from './transport/diagnostics.js'
 import { Session } from './transport/session.js'
 class ChirpProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super()
-    this.session = new Session(sampleRate, options.processorOptions, (msg) =>
+    const Engine = options.processorOptions.mode === 'diagnostics' ? Diagnostics : Session
+    this.session = new Engine(sampleRate, options.processorOptions, (msg) =>
       this.port.postMessage(msg),
     )
     this.port.onmessage = (e) => {

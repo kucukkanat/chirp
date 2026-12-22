@@ -1,0 +1,174 @@
+body {
+  background: linear-gradient(150deg, #3502a5, #5605de 45%, #250563);
+  color: white;
+  min-height: 100vh;
+}
+header,
+main {
+  max-width: 680px;
+  width: 92%;
+  margin: auto;
+}
+header {
+  height: 74px;
+  padding: 0;
+  gap: 8px;
+  font-size: 14px;
+}
+small,
+th,
+td,
+#status {
+  font: 12px/1.5 var(--mono);
+}
+main {
+  padding: 18px 0 56px;
+}
+h1 {
+  font-size: clamp(35px, 10.6vw, 72px);
+  margin-bottom: 10px;
+}
+h2 {
+  font-size: 24px;
+  letter-spacing: -0.05em;
+}
+.panel,
+.meter,
+details {
+  margin-top: 16px;
+  border-radius: 22px;
+  padding: 20px;
+}
+.panel {
+  color: var(--ink);
+  background: var(--cream);
+}
+p {
+  font-size: 15px;
+  line-height: 1.45;
+  margin: 8px 0;
+}
+strong {
+  font-size: 14px;
+}
+.buttons {
+  display: flex;
+  gap: 8px;
+  margin: 14px 0;
+}
+button,
+.buttons a {
+  background: var(--pink);
+  color: var(--ink);
+  font-weight: 800;
+  text-decoration: none;
+  padding: 13px 10px;
+  border: none;
+  border-radius: 40px;
+  font-size: 14px;
+  flex: 1;
+  text-align: center;
+}
+button:hover,
+.buttons a:hover {
+  filter: brightness(0.93);
+}
+#host,
+#confirm,
+.buttons a:first-child {
+  background: var(--orange);
+}
+#stop,
+#confirm,
+#live {
+  width: 100%;
+}
+[hidden] {
+  display: none !important;
+}
+.meter,
+details {
+  background: #200958;
+  border: 1px solid #ffffff3d;
+}
+.meter small {
+  color: var(--pink);
+}
+.tracks {
+  display: flex;
+  gap: 5px;
+  margin: 15px 0;
+}
+.tracks i {
+  flex: 1;
+  height: 7px;
+  background: #503095;
+  border-radius: 8px;
+}
+.tracks .pass {
+  background: var(--orange);
+}
+.tracks .fail {
+  background: #bd81be;
+}
+.tracks .active {
+  box-shadow: 0 0 0 2px white;
+}
+.metrics {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  color: #dacbff;
+  font-size: 13px;
+}
+.metrics b {
+  display: block;
+  color: white;
+  font: 600 clamp(16px, 4.7vw, 23px) var(--mono);
+}
+#speed,
+#hostDb {
+  color: #ff9944;
+}
+#guestDb {
+  color: var(--pink);
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0;
+}
+th,
+td {
+  text-align: right;
+  font-size: clamp(10px, 2.7vw, 13px);
+  padding: 10px 0;
+  border-bottom: 1px solid #d5cbea;
+}
+th:first-child,
+td:first-child {
+  text-align: left;
+}
+tbody tr,
+summary {
+  cursor: pointer;
+}
+tr.selected {
+  background: #ffe3c3;
+}
+td button {
+  font: inherit;
+  background: none;
+  padding: 0;
+  letter-spacing: -0.06em;
+}
+summary {
+  font-weight: bold;
+}
+/* Keep the audio stop control within reach while comparing results. */
+main:has(#stop:not([hidden])) > .panel:first-of-type {
+  position: sticky;
+  top: 4px;
+  z-index: 2;
+  box-shadow: 0 4px 18px #13004333;
+}

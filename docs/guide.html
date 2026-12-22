@@ -124,9 +124,9 @@
         <div class="eyebrow">On this page</div>
         <a href="#start">Quick start</a><a href="#install">Install</a
         ><a href="#messages">Send text</a><a href="#state">Share state</a
-        ><a href="#api">API reference</a><a href="#audio">How it works</a
-        ><a href="#offline">Offline setup</a><a href="#debug">Troubleshooting</a
-        ><a href="#tests">Testing</a>
+        ><a href="#api">API reference</a><a href="#diagnostics">Diagnostics</a
+        ><a href="#audio">How it works</a><a href="#offline">Offline setup</a
+        ><a href="#debug">Troubleshooting</a><a href="#tests">Testing</a>
       </aside>
       <article>
         <div class="eyebrow">Chirp / Browser SDK · 0.1.0</div>
@@ -269,8 +269,8 @@ update()</code></pre>
           </dd>
           <dt>mode</dt>
           <dd>
-            <code>'messages'</code> by default, or <code>'state'</code>. Frames from the other mode
-            are rejected.
+            <code>'messages'</code> by default, <code>'state'</code> or <code>'diagnostics'</code>.
+            Frames from other modes are rejected.
           </dd>
           <dt>workletUrl</dt>
           <dd>
@@ -290,7 +290,8 @@ update()</code></pre>
           <dd>Receives a Uint8Array and Stats for each nonempty snapshot.</dd>
           <dt>onStats</dt>
           <dd>
-            Receives Stats for valid peer frames in either mode, even when the payload is empty.
+            Receives Stats for valid peer frames in state or messages mode, even when the payload is
+            empty.
           </dd>
         </dl>
         <h3>Link methods</h3>
@@ -327,13 +328,52 @@ update()</code></pre>
           test the actual speaker or microphone. <code>MAX_TEXT_BYTES</code> is 160 and
           <code>CAPACITY</code> is 10.
         </p>
+        <h2 id="diagnostics">Measure a link</h2>
+        <p>
+          Open <a href="diagnostics/">Diagnostics</a> on both phones. Start the guest, wait for
+          Ready, then start the host. Keep both screens active and use low volume. Stop both phones
+          if anyone hears a tone. The scan does not measure human hearing.
+        </p>
+        <pre><code>const scan = createChirp({
+  role, mode: 'diagnostics',
+  onDiagnostic(event) {
+    if (event.kind === 'probe') console.table(event.result)
+    if (event.kind === 'complete') console.log(event.best)
+    if (event.kind === 'setting') console.log(event.bandHz, event.profile)
+  }
+})
+// Inside a tap handler
+await scan.start()</code></pre>
+        <p>
+          Each preset uses 12 carriers spaced 100 Hz apart starting at 20.6, 20.4 or 20.3 kHz. Each
+          band is tested with all three frame durations. After two misses the scan skips the
+          remaining probes for that preset. The fastest preset with at least 19 replies in 20 probes
+          wins.
+        </p>
+        <p>
+          The host receives cumulative <code>probe</code> results. <code>kbps</code> counts 80
+          payload bits per acknowledged exchange per direction divided by elapsed milliseconds
+          including timeouts. <code>loss</code> is the fraction of attempts missing a valid reply.
+          <code>rttMs</code> is median round-trip time. <code>hostDb</code> and
+          <code>guestDb</code> estimate median SNR from decoded frames by subtracting initial noise
+          power in the same 12 bins and comparing the remainder to that noise. Missing estimates are
+          null. These metrics describe this sample only.
+        </p>
+        <p>
+          The host receives <code>complete</code> with <code>best</code> or null. The guest receives
+          <code>peer</code> with its latest local SNR and a final <code>setting</code> if the
+          announcement arrives. After both people confirm no audible tones, pass the matching
+          <code>bandHz</code> and <code>profile</code> to fresh links. Defaults are 20400 and 0.
+          Host fallback may increase redundancy. If settings disagree or the guest misses the
+          announcement, repeat the scan. The guest stops after 35 seconds without a probe.
+        </p>
         <h2 id="audio">How it works</h2>
         <p>
           Chirp alternates host and guest frames. An AudioWorklet finds a reference waveform,
-          decodes differential phase changes across 12 carriers from 20.4 to 21.5 kHz and checks the
-          frame CRC. The first profile uses 84 ms per frame, so two frames alone take about 168 ms.
-          Buffers, processing and missed replies add latency. The fallback profiles take 154 and 294
-          ms each.
+          decodes differential phase changes across 12 carriers from 20.4 to 21.5 kHz by default and
+          checks the frame CRC. The first profile uses 84 ms per frame, so two frames alone take
+          about 168 ms. Buffers, processing and missed replies add latency. The fallback profiles
+          take 154 and 294 ms each.
         </p>
         <p>
           The link expects 44.1 or 48 kHz audio and requests raw microphone settings. A device may
@@ -348,8 +388,8 @@ update()</code></pre>
         </p>
         <h2 id="offline">Offline setup</h2>
         <p>
-          The demos cache both pages, scripts and fonts on first use. On iOS use Safari → Share →
-          Add to Home Screen for each demo. Launch each saved app online and check for Offline
+          The demos cache all three demos, scripts and fonts on first use. On iOS use Safari → Share
+          → Add to Home Screen for each demo. Launch each saved app online and check for Offline
           ready. Test reopening with Airplane Mode on and Wi-Fi off. In your own app, cache the
           HTML, application bundle, Chirp module and worklet module in your service worker.
         </p>

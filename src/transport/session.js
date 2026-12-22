@@ -1,21 +1,22 @@
+import { TIMEOUTS } from './bands.js'
 import { Codec } from '../dsp/codec.js'
 import { SoundGuard } from '../dsp/guard.js'
 
 // One outstanding host frame. The guest replies immediately with the same
 // sequence. Deadlines use sample counts, independent of UI scheduling.
 export class Session {
-  constructor(rate, { role, id, mode }, emit) {
+  constructor(rate, { role, id, mode, bandHz, profile = 0 }, emit) {
     this.rate = rate
     this.guest = role === 'guest'
     this.id = id
     this.emit = emit
-    this.codec = new Codec(rate, +this.guest, mode)
+    this.codec = new Codec(rate, +this.guest, mode, bandHz)
     this.guard = new SoundGuard(rate)
     this.local = new Uint8Array()
     this.seq = -1
     this.frame = 0
     this.last = 0
-    this.profile = 0
+    this.profile = profile
     this.pending = false
     this.dead = false
     this.loss = 0
@@ -75,7 +76,7 @@ export class Session {
     if (this.frame - this.last > this.rate * (this.last ? 10 : 35))
       this.finish('No peer signal. Start the guest first and check both microphones.')
     if (!this.guest && !this.dead) {
-      if (this.pending && this.frame - this.sent > this.rate * [0.46, 0.65, 1.05][this.profile]) {
+      if (this.pending && this.frame - this.sent > this.rate * TIMEOUTS[this.profile]) {
         this.pending = false
         this.loss++
         if (++this.streak >= 3) {
