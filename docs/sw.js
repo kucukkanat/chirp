@@ -1,4 +1,4 @@
-const cacheName='chirp-pages-768e1c8bf8c567'
+const cacheName='chirp-pages-0b2bfe5c21c78d'
 const files=["assets/coil.js","assets/fonts/body.woff2","assets/fonts/head.woff2","assets/fonts/mono.woff2","assets/hockey.png","assets/icon.png","assets/icon.svg","assets/messages.png","assets/spring.png","diagnostics/index.html","diagnostics/manifest.webmanifest","diagnostics/scan.css","diagnostics/scan.js","guide.html","hockey/hockey.js","hockey/index.html","hockey/manifest.webmanifest","hockey/physics.js","index.html","lib/chirp.d.ts","lib/chirp.js","lib/worklet.js","llms.txt","messages/index.html","messages/manifest.webmanifest","messages/messages.css","messages/messages.js","offline.js","settings.js","site.css","site.js","./","hockey/","messages/","diagnostics/"]
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const cache=await caches.open(cacheName)

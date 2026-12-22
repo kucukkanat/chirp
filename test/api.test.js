@@ -48,7 +48,7 @@ function mocks(t) {
     navigator: { mediaDevices: { getUserMedia: async () => mic } },
   })) {
     const prev = Object.getOwnPropertyDescriptor(globalThis, key)
-    Object.defineProperty(globalThis, key, { value, configurable: true })
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true })
     t.after(() => {
       if (prev) Object.defineProperty(globalThis, key, prev)
       else delete globalThis[key]
@@ -98,4 +98,26 @@ test('permission denied releases the context', async (t) => {
   const l = createChirp({ role: 'guest' })
   await assert.rejects(l.start(), /denied/)
   assert.deepEqual(calls, ['close'])
+})
+test('opening the microphone can suspend the audio context before startup', async (t) => {
+  const { mic } = mocks(t)
+  const Context = globalThis.AudioContext
+  let ctx
+  globalThis.AudioContext = class extends Context {
+    constructor() {
+      super()
+      ctx = this
+    }
+    async resume() {
+      this.state = 'running'
+    }
+  }
+  navigator.mediaDevices.getUserMedia = async () => {
+    ctx.state = 'suspended'
+    return mic
+  }
+  const link = createChirp({ role: 'guest' })
+  await link.start()
+  assert.equal(ctx.state, 'running')
+  link.close()
 })

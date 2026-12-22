@@ -63,3 +63,26 @@ for (const rate of [44100, 48000]) {
     await receipts
   })
 }
+test('a blocked first band switches automatically on both devices', () => {
+  const rate = 48000,
+    events = []
+  const a = new Session(rate, { role: 'host', mode: 'state', id: 33 }, (e) => events.push(e))
+  const b = new Session(rate, { role: 'guest', mode: 'state' }, () => {})
+  let seed = 5
+  const noise = () =>
+    ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32 - 0.5) * 0.0004
+  const x = new Float32Array(864),
+    y = x.slice()
+  for (let i = 0; i < rate * 10 && a.received < 3; i++) {
+    const j = i % x.length,
+      left = x[j],
+      right = y[j]
+    x[j] = a.step(noise() + right * 0.065)
+    y[j] = b.step(noise() + (a.band === 0 ? 0 : left * 0.065))
+  }
+  assert.equal(a.received, 3)
+  assert.equal(a.loss, 9)
+  assert.equal(events.at(-1).stats.bandHz, 20300)
+  assert.equal(b.band, 1)
+  assert(events.some((e) => e.kind === 'search'))
+})

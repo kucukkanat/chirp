@@ -1,4 +1,4 @@
-import { tuning } from '../settings.js'
+import { tuning, range } from '../settings.js'
 import { createChirp } from '../lib/chirp.js'
 import { Rink } from './physics.js'
 import { offline } from '../offline.js'
@@ -203,21 +203,43 @@ function release() {
   wake = null
   pointer = null
 }
-function closeGame(reason, done = false) {
+function closeGame(reason, done = false, failed = false) {
+  const role = side ? 'Guest' : 'Host'
+  $('problem').hidden = !failed
+  $('help').hidden = failed
+  set('retry', 'Retry as ' + role)
+
   release()
   stage = 'menu'
   finishing = false
   say('')
   $('panel').hidden = false
-  $('choices').hidden = false
+  $('choices').hidden = failed
   $('lab').hidden = false
   $('exit').hidden = true
   const [a, b] = game.s.score
   set(
     'title',
-    done ? (a === b ? 'Tie game' : a > b ? 'Orange wins' : 'Pink wins') : 'Match stopped',
+    done
+      ? a === b
+        ? 'Tie game'
+        : a > b
+          ? 'Orange wins'
+          : 'Pink wins'
+      : failed
+        ? linked
+          ? 'Link lost'
+          : 'No link'
+        : 'Match stopped',
   )
-  set('tag', done ? 'Full time · ' + a + ' – ' + b : 'Chirp 4 • Air Hockey')
+  set(
+    'tag',
+    done
+      ? 'Full time · ' + a + ' – ' + b
+      : failed
+        ? role + ' · ' + linked + ' packets received'
+        : 'Chirp • Air Hockey',
+  )
   set('intro', reason)
   set('status', 'Rink closed')
   set('net', 'Audio off')
@@ -314,6 +336,14 @@ function receiveState(remote, { profile, rttMs }) {
   }
   publish()
 }
+$('retry').onclick = () => begin(side ? 'join' : 'host')
+$('back').onclick = () => {
+  $('problem').hidden = true
+  $('choices').hidden = $('help').hidden = false
+  set('title', 'Air Hockey')
+  set('tag', 'Two players · Five minutes')
+  set('intro', 'Start the guest first. Use built-in speakers and microphones on both devices.')
+}
 async function begin(mode) {
   release()
   const n = ticket
@@ -352,12 +382,17 @@ async function begin(mode) {
       ...tuning,
       mode: 'state',
       role: side ? 'guest' : 'host',
+      onSearch(hz) {
+        if (n === ticket) say('Trying ' + range(hz))
+      },
       onStatus(status, reason) {
         if (n !== ticket) return
-        if (status === 'closed') closeGame(reason, finishing)
+        if (status === 'closed') closeGame(reason, finishing, !finishing)
         if (status === 'ready') say(side ? 'Ready · Start orange now' : 'Finding pink…')
       },
       onState(remote, stats) {
+        if (n === ticket && stage === 'wait')
+          say('Received ' + (linked + 1) + ' · ' + range(stats.bandHz))
         if (n === ticket && remote.length === (side ? 10 : 4)) receiveState(remote, stats)
       },
     })
@@ -369,6 +404,8 @@ async function begin(mode) {
       () =>
         closeGame(
           'No connection. Start pink first, then orange. Check microphone access on both devices.',
+          false,
+          true,
         ),
       38000,
     )
@@ -390,7 +427,8 @@ function tick(t) {
     const stale = !cpu && now - lastRx > Math.max(0.72, rtt * 0.004)
     if (stale) {
       say('Signal lost · Clock paused')
-      if (now - lastRx > 9) closeGame('The connection timed out. Start a new match on both phones.')
+      if (now - lastRx > 9)
+        closeGame('The connection timed out. Start a new match on both devices.', false, true)
     } else {
       acc += elapsed
       while (acc >= dt) {

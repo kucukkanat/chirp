@@ -1,3 +1,4 @@
+import { highPass } from '../dsp/power.js'
 import { TIMEOUTS } from './bands.js'
 import { Codec } from '../dsp/codec.js'
 import { SoundGuard } from '../dsp/guard.js'
@@ -10,7 +11,11 @@ export class Session {
     this.guest = role === 'guest'
     this.id = id
     this.emit = emit
-    this.codec = new Codec(rate, +this.guest, mode, bandHz)
+    this.filter = highPass()
+    this.bands = bandHz === undefined ? [20400, 20300, 20600] : [bandHz]
+    this.codecs = this.bands.map((band) => new Codec(rate, +this.guest, mode, band))
+    this.codec = this.codecs[0]
+    this.band = 0
     this.guard = new SoundGuard(rate)
     this.local = new Uint8Array()
     this.seq = -1
@@ -33,11 +38,13 @@ export class Session {
     this.pending = true
     this.codec.send(this.id, this.seq, this.local, this.profile)
   }
-  receive(msg) {
+  receive(msg, band) {
     let rtt = null
     if (this.guest) {
       if (!this.last) this.id = msg.id
       if (this.id !== msg.id || msg.seq === this.seq) return
+      this.band = band
+      this.codec = this.codecs[band]
       this.seq = msg.seq
       this.profile = msg.m
       this.codec.send(this.id, msg.seq, this.local, msg.m)
@@ -54,6 +61,7 @@ export class Session {
       kind: 'data',
       bytes: msg.input,
       stats: {
+        bandHz: this.bands[this.band],
         profile: this.profile,
         rttMs: rtt,
         received: this.received,
@@ -70,18 +78,43 @@ export class Session {
     }
     if (this.frame === this.rate * 0.6) this.emit({ kind: 'ready' })
     if (this.frame < this.rate * 0.66) return 0
-    const msg = this.codec.input(sample)
-    if (msg) this.receive(msg)
+    const x = this.filter(sample)
+    if (this.guest) {
+      for (let i = 0; i < this.codecs.length; i++) {
+        const msg = this.codecs[i].input(x)
+        if (msg) this.receive(msg, i)
+      }
+    } else {
+      const msg = this.codec.input(x)
+      if (msg) this.receive(msg, this.band)
+    }
     if (this.frame > this.rate * 420) this.finish('Seven-minute audio limit reached.')
     if (this.frame - this.last > this.rate * (this.last ? 10 : 35))
-      this.finish('No peer signal. Start the guest first and check both microphones.')
+      this.finish(
+        this.last
+          ? 'Signal lost for 10 s after ' + this.received + ' packets.'
+          : 'No host packets in 35 s. Check that the host is sending and both devices use their built-in speakers and microphones.',
+      )
     if (!this.guest && !this.dead) {
       if (this.pending && this.frame - this.sent > this.rate * TIMEOUTS[this.profile]) {
         this.pending = false
         this.loss++
         if (++this.streak >= 3) {
-          if (this.profile === 2) this.finish('No valid replies. Try moving closer.')
-          else {
+          if (this.profile === 2) {
+            if (!this.last && this.band + 1 < this.codecs.length) {
+              this.codec = this.codecs[++this.band]
+              this.profile = 0
+              this.streak = 0
+              this.emit({ kind: 'search', bandHz: this.bands[this.band] })
+            } else
+              this.finish(
+                this.last
+                  ? 'Lost replies after ' + this.received + ' packets.'
+                  : 'No replies on ' +
+                      this.bands.length +
+                      ' tested band(s). Start the guest first. Check audio routing or run Diagnostics.',
+              )
+          } else {
             this.profile++
             this.streak = 0
           }

@@ -363,9 +363,12 @@ await scan.start()</code></pre>
           The host receives <code>complete</code> with <code>best</code> or null. The guest receives
           <code>peer</code> with its latest local SNR and a final <code>setting</code> if the
           announcement arrives. After both people confirm no audible tones, pass the matching
-          <code>bandHz</code> and <code>profile</code> to fresh links. Defaults are 20400 and 0.
-          Host fallback may increase redundancy. If settings disagree or the guest misses the
-          announcement, repeat the scan. The guest stops after 35 seconds without a probe.
+          <code>bandHz</code> and <code>profile</code> to fresh links. Without a preset the host
+          starts at 20400 Hz and profile 0. If there are no replies it tries 20300 then 20600 Hz.
+          Guests listen across all three. Pass an explicit bandHz to lock a band. Use
+          onSearch(bandHz) for changes and stats.bandHz for the active band. Host fallback may
+          increase redundancy. If settings disagree or the guest misses the announcement, repeat the
+          scan. The guest stops after 35 seconds without a probe.
         </p>
         <h2 id="audio">How it works</h2>
         <p>
@@ -394,6 +397,15 @@ await scan.start()</code></pre>
           HTML, application bundle, Chirp module and worklet module in your service worker.
         </p>
         <h2 id="debug">Troubleshooting</h2>
+        <p>
+          On a Mac, check System Settings → Sound. Choose the Mac’s own microphone and speakers.
+          Disconnect headphones and avoid using the iPhone as a Continuity Microphone. Use Standard
+          mic mode if available. On both devices allow microphone access, keep the page visible and
+          wait for the guest to be ready before starting the host. A guest with zero packets has not
+          decoded a host transmission. If only the guest has packets, check the guest speaker and
+          host microphone. Use <a href="diagnostics/">Diagnostics</a> to test both directions. Some
+          audio paths filter all supported frequencies.
+        </p>
         <ul>
           <li>
             <b>Mic denied</b> Allow access in site settings and start a fresh link from a user

@@ -16,6 +16,14 @@ function snrDb(total, noise) {
   if (!(noise > 0 && total > noise)) return null;
   return 10 * Math.log10((total - noise) / noise);
 }
+function highPass() {
+  let previous = 0;
+  return function filter(x) {
+    const y = (x - previous) * 0.5;
+    previous = x;
+    return y;
+  };
+}
 
 // src/dsp/filters.js
 var sections = {
@@ -373,6 +381,7 @@ var Diagnostics = class {
     this.guest = role === "guest";
     this.id = this.guest ? null : id;
     this.guard = new SoundGuard(rate);
+    this.filter = highPass();
     this.codecs = BANDS.map((hz) => new Codec(rate, +this.guest, "diagnostics", hz));
     this.noise = BANDS.map(() => 0);
     this.window = new Float32Array(this.codecs[0].size);
@@ -460,6 +469,7 @@ var Diagnostics = class {
     this.frame++;
     if (this.guard.unsafe(sample, this.serial > 0))
       return this.finish("Sound increased. Stop both phones and check the room.");
+    sample = this.filter(sample);
     if (this.frame <= this.rate * 0.6) {
       this.window[(this.frame - 1) % this.window.length] = sample;
       if (this.frame % this.window.length === 0)
@@ -505,7 +515,11 @@ var Session = class {
     this.guest = role === "guest";
     this.id = id;
     this.emit = emit;
-    this.codec = new Codec(rate, +this.guest, mode, bandHz);
+    this.filter = highPass();
+    this.bands = bandHz === void 0 ? [20400, 20300, 20600] : [bandHz];
+    this.codecs = this.bands.map((band) => new Codec(rate, +this.guest, mode, band));
+    this.codec = this.codecs[0];
+    this.band = 0;
     this.guard = new SoundGuard(rate);
     this.local = new Uint8Array();
     this.seq = -1;
@@ -528,11 +542,13 @@ var Session = class {
     this.pending = true;
     this.codec.send(this.id, this.seq, this.local, this.profile);
   }
-  receive(msg) {
+  receive(msg, band) {
     let rtt = null;
     if (this.guest) {
       if (!this.last) this.id = msg.id;
       if (this.id !== msg.id || msg.seq === this.seq) return;
+      this.band = band;
+      this.codec = this.codecs[band];
       this.seq = msg.seq;
       this.profile = msg.m;
       this.codec.send(this.id, msg.seq, this.local, msg.m);
@@ -549,6 +565,7 @@ var Session = class {
       kind: "data",
       bytes: msg.input,
       stats: {
+        bandHz: this.bands[this.band],
         profile: this.profile,
         rttMs: rtt,
         received: this.received,
@@ -565,18 +582,37 @@ var Session = class {
     }
     if (this.frame === this.rate * 0.6) this.emit({ kind: "ready" });
     if (this.frame < this.rate * 0.66) return 0;
-    const msg = this.codec.input(sample);
-    if (msg) this.receive(msg);
+    const x = this.filter(sample);
+    if (this.guest) {
+      for (let i = 0; i < this.codecs.length; i++) {
+        const msg = this.codecs[i].input(x);
+        if (msg) this.receive(msg, i);
+      }
+    } else {
+      const msg = this.codec.input(x);
+      if (msg) this.receive(msg, this.band);
+    }
     if (this.frame > this.rate * 420) this.finish("Seven-minute audio limit reached.");
     if (this.frame - this.last > this.rate * (this.last ? 10 : 35))
-      this.finish("No peer signal. Start the guest first and check both microphones.");
+      this.finish(
+        this.last ? "Signal lost for 10 s after " + this.received + " packets." : "No host packets in 35 s. Check that the host is sending and both devices use their built-in speakers and microphones."
+      );
     if (!this.guest && !this.dead) {
       if (this.pending && this.frame - this.sent > this.rate * TIMEOUTS[this.profile]) {
         this.pending = false;
         this.loss++;
         if (++this.streak >= 3) {
-          if (this.profile === 2) this.finish("No valid replies. Try moving closer.");
-          else {
+          if (this.profile === 2) {
+            if (!this.last && this.band + 1 < this.codecs.length) {
+              this.codec = this.codecs[++this.band];
+              this.profile = 0;
+              this.streak = 0;
+              this.emit({ kind: "search", bandHz: this.bands[this.band] });
+            } else
+              this.finish(
+                this.last ? "Lost replies after " + this.received + " packets." : "No replies on " + this.bands.length + " tested band(s). Start the guest first. Check audio routing or run Diagnostics."
+              );
+          } else {
             this.profile++;
             this.streak = 0;
           }

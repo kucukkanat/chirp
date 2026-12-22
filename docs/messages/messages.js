@@ -1,11 +1,13 @@
-import { tuning } from '../settings.js'
+import { tuning, range } from '../settings.js'
 import { createChirp, MAX_TEXT_BYTES } from '../lib/chirp.js'
 import { offline } from '../offline.js'
 const $ = (id) => document.getElementById(id)
 offline($('offline'))
 const draft = $('text'),
   thread = $('thread')
-let link,
+let lastRole,
+  received,
+  link,
   connected = false,
   busy = false,
   echo = false,
@@ -27,20 +29,34 @@ function bubble(text, mine) {
   thread.scrollTop = thread.scrollHeight
   return receipt
 }
-function reset(reason) {
+function reset(reason, failed = false) {
   session++
   connected = busy = echo = false
   link?.close()
   link = null
   thread.querySelectorAll('.bubble').forEach((el) => el.remove())
-  $('setup').hidden = false
+  $('setup').hidden = failed
+  $('problem').hidden = !failed
+  if (failed) {
+    $('reason').textContent = reason
+    $('retry').textContent = 'Retry as ' + lastRole
+    thread.scrollTop = 0
+  }
   $('end').hidden = true
-  $('status').textContent = 'Choose a role'
+  $('status').textContent = failed
+    ? lastRole + ' · ' + received + ' packets received'
+    : 'Choose a role'
   $('notice').textContent =
-    reason + ' No history is saved. Use low volume. Nearby devices can read messages.'
+    (failed ? '' : reason) +
+    ' No history is saved. Use low volume. Nearby devices can read messages.'
   controls()
 }
 async function start(role) {
+  lastRole = role
+  received = 0
+  $('problem').hidden = true
+  $('notice').textContent =
+    'Use low volume and built-in speakers. Stop both devices if you hear tones. Nearby listeners can read messages.'
   const current = ++session
   $('setup').hidden = true
   $('end').hidden = false
@@ -55,14 +71,29 @@ async function start(role) {
   link = createChirp({
     ...tuning,
     role,
+    onSearch(hz) {
+      if (current === session) $('status').textContent = 'Trying ' + range(hz)
+    },
+    onStats(stats) {
+      if (current !== session) return
+      received = stats.received
+      $('status').textContent = role + ' · ' + received + ' received · ' + range(stats.bandHz)
+    },
     onStatus(status, reason) {
       if (current !== session) return
       if (status === 'closed') {
-        reset(reason)
+        reset(reason, true)
         return
       }
       connected = status === 'connected'
-      $('status').textContent = role + ' · ' + (status === 'ready' ? 'listening' : status)
+      $('status').textContent =
+        role +
+        ' · ' +
+        (status === 'ready'
+          ? role === 'guest'
+            ? 'listening · start host'
+            : 'sending · waiting for guest'
+          : status)
       controls()
     },
     onMessage: (text) => bubble(text, false),
@@ -73,6 +104,8 @@ async function start(role) {
     if (current === session) reset(e.message)
   }
 }
+$('retry').onclick = () => start(lastRole)
+$('back').onclick = () => reset('')
 $('guest').onclick = () => start('guest')
 $('host').onclick = () => start('host')
 $('loop').onclick = () => start('echo')

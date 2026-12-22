@@ -1,6 +1,7 @@
 export type Role = 'host' | 'guest'
 export type Status = 'idle' | 'starting' | 'ready' | 'connected' | 'closed'
 export type Stats = {
+  bandHz: BandHz
   profile: 0 | 1 | 2
   rttMs: number | null
   received: number
@@ -17,6 +18,7 @@ export interface Options {
   onMessage?: (text: string) => void
   onState?: (bytes: Uint8Array, stats: Stats) => void
   onStats?: (stats: Stats) => void
+  onSearch?: (bandHz: BandHz) => void
 }
 export interface Link {
   readonly status: Status

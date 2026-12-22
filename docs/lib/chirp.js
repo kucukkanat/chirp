@@ -94,7 +94,8 @@ function createChirp(options = {}) {
     onStatus,
     onMessage,
     onState,
-    onStats
+    onStats,
+    onSearch
   } = options;
   if (!["host", "guest"].includes(role)) throw new TypeError("Set role to host or guest.");
   if (!["messages", "state", "diagnostics"].includes(mode))
@@ -143,6 +144,10 @@ function createChirp(options = {}) {
       change("ready");
       return;
     }
+    if (data.kind === "search") {
+      onSearch?.(data.bandHz);
+      return;
+    }
     if (mode === "diagnostics") {
       if (data.kind === "peer" || data.result?.replies) {
         if (status !== "connected") change("connected");
@@ -159,6 +164,22 @@ function createChirp(options = {}) {
   function checkOpen() {
     if (status === "closed") throw new Error("Link closed during startup.");
   }
+  async function resumeAudio() {
+    let timer;
+    try {
+      await Promise.race([
+        ctx.resume(),
+        new Promise((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error("Audio is paused. Close other audio apps and tap Retry.")),
+            3e3
+          );
+        })
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   async function start() {
     if (status !== "idle") throw new Error("Create a fresh link for each session.");
     try {
@@ -169,7 +190,7 @@ function createChirp(options = {}) {
       ctx = new AudioContext({ latencyHint: "interactive" });
       document.addEventListener("visibilitychange", hide);
       window.addEventListener("pagehide", leave);
-      await ctx.resume();
+      await resumeAudio();
       checkOpen();
       const mic = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -184,14 +205,20 @@ function createChirp(options = {}) {
       stream = mic;
       if (![44100, 48e3].includes(ctx.sampleRate))
         throw new Error("Use a 44.1 or 48 kHz audio route. Disconnect headphones.");
-      await ctx.audioWorklet.addModule(workletUrl);
+      try {
+        await ctx.audioWorklet.addModule(workletUrl);
+      } catch {
+        throw new Error("Audio processor failed to load. Reopen this page online and retry.");
+      }
+      checkOpen();
+      if (ctx.state !== "running") await resumeAudio();
       checkOpen();
       if (ctx.state !== "running") throw new Error("Audio interrupted. Tap to start again.");
       const id = 1 + Math.floor(Math.random() * 255);
       source = ctx.createMediaStreamSource(stream);
       node = new AudioWorkletNode(ctx, "chirp-v1", {
         outputChannelCount: [1],
-        processorOptions: { role, id, mode, bandHz, profile }
+        processorOptions: { role, id, mode, bandHz: options.bandHz, profile }
       });
       node.port.onmessage = receive;
       node.onprocessorerror = () => close("Audio processing failed.");
@@ -203,7 +230,9 @@ function createChirp(options = {}) {
       source.connect(node);
       node.connect(ctx.destination);
     } catch (err) {
-      close(err.message);
+      close(
+        err.name === "NotAllowedError" ? "Microphone blocked. Allow microphone access in browser and system settings, then retry." : err.message || err.name || "Audio could not start."
+      );
       throw err;
     }
   }

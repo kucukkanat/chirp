@@ -184,3 +184,14 @@ button:disabled {
     padding: 0;
   }
 }
+#problem {
+  text-align: center;
+  margin: auto;
+  padding: 18px 6px;
+}
+#problem p {
+  margin: 16px 0;
+}
+#retry {
+  background: var(--orange);
+}

@@ -92,6 +92,21 @@ try {
   await p.click('#guest')
   await p.waitForFunction(() => document.querySelector('#status').textContent.includes('listening'))
   await p.click('#end')
+  for (const sub of ['messages/', 'hockey/']) {
+    await visit(sub)
+    await p.evaluate(() => {
+      navigator.mediaDevices.getUserMedia = async () => {
+        throw new DOMException('Denied', 'NotAllowedError')
+      }
+    })
+    await p.click('#host')
+    await p.waitForSelector('#retry')
+    assert((await p.locator('body').innerText()).includes('Microphone blocked'))
+    await p.click('#retry')
+    await p.waitForSelector('#retry')
+    await p.click('#back')
+    assert(await p.locator('#host').isVisible())
+  }
   await visit('diagnostics/')
   await p.click('#guest')
   await p.waitForFunction(() => document.querySelector('#status').textContent.includes('Ready'))

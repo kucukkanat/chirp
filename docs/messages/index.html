@@ -26,6 +26,12 @@
           <button hidden id="end">Disconnect</button>
         </div>
         <div id="thread" aria-live="polite">
+          <div id="problem" hidden>
+            <h2>Link stopped</h2>
+            <p id="reason" role="alert"></p>
+            <button id="retry">Retry</button> <button id="back">Change role</button>
+            <p><a href="../diagnostics/">Run Diagnostics ↗</a></p>
+          </div>
           <div id="setup">
             <div class="bubbles" aria-hidden="true">
               <div>•••</div>
@@ -33,8 +39,8 @@
             </div>
             <h2>Pass a note</h2>
             <p>
-              Open Messages on both phones. Start the guest first, then the host. Allow both
-              microphones.
+              Use built-in speakers and microphones. Start the guest first, then the host. Allow
+              both microphones.
             </p>
             <div class="choices">
               <button id="guest">Join as guest</button><button id="host">Host</button>

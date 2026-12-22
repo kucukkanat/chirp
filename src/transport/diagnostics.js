@@ -1,6 +1,6 @@
 import { Codec } from '../dsp/codec.js'
 import { SoundGuard } from '../dsp/guard.js'
-import { binPower, snrDb } from '../dsp/power.js'
+import { highPass, binPower, snrDb } from '../dsp/power.js'
 import { BANDS, TIMEOUTS } from './bands.js'
 
 const trials = 20
@@ -45,6 +45,7 @@ export class Diagnostics {
     this.guest = role === 'guest'
     this.id = this.guest ? null : id
     this.guard = new SoundGuard(rate)
+    this.filter = highPass()
     this.codecs = BANDS.map((hz) => new Codec(rate, +this.guest, 'diagnostics', hz))
     this.noise = BANDS.map(() => 0)
     this.window = new Float32Array(this.codecs[0].size)
@@ -141,6 +142,7 @@ export class Diagnostics {
     this.frame++
     if (this.guard.unsafe(sample, this.serial > 0))
       return this.finish('Sound increased. Stop both phones and check the room.')
+    sample = this.filter(sample)
     if (this.frame <= this.rate * 0.6) {
       this.window[(this.frame - 1) % this.window.length] = sample
       if (this.frame % this.window.length === 0)
